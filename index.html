@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- 发版：只改下一行 data-app-version（如 11.0.0 → 11.0.1），CDN/字体/模板等 ?v= 与页内版本角标会随之更新 -->
 <html lang="zh-CN" data-app-version="11.0.0">
 <head>
   <meta charset="UTF-8" />
@@ -34,7 +35,7 @@
     (function () {
       var proto = typeof location !== 'undefined' ? location.protocol : '';
       var q = (proto === 'http:' || proto === 'https:')
-        ? ('?v=' + encodeURIComponent(document.documentElement.getAttribute('data-app-version') || '1'))
+        ? ('?v=' + encodeURIComponent(document.documentElement.getAttribute('data-app-version') || '11.0.0'))
         : '';
       var css = '';
       for (var i = 1; i <= 5; i++) {
@@ -78,7 +79,25 @@
       border-bottom: 1px solid var(--border);
     }
     .hero-main { flex: 1; min-width: 0; }
-    .hero-main h1 { font-size: 1.4rem; font-weight: 600; margin: 0 0 6px; }
+    .hero-title-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 6px;
+    }
+    .hero-main h1 { font-size: 1.4rem; font-weight: 600; margin: 0; }
+    .app-version-badge {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--accent);
+      background: rgba(77, 159, 255, 0.14);
+      border: 1px solid rgba(77, 159, 255, 0.4);
+      padding: 4px 11px;
+      border-radius: 999px;
+      letter-spacing: 0.03em;
+      user-select: none;
+    }
     .hero-main p { margin: 0; color: var(--muted); font-size: 0.875rem; }
     #btnGuide {
       flex-shrink: 0;
@@ -273,7 +292,10 @@
   <div class="wrap">
     <div class="top-bar">
       <div class="hero-main">
-        <h1>处方笺签名小工具</h1>
+        <div class="hero-title-row">
+          <h1>处方笺签名小工具</h1>
+          <span id="appVersionBadge" class="app-version-badge" title="当前页面版本（发版后若未变请强制刷新浏览器缓存）"></span>
+        </div>
         <p>配置审核人池与门店 → 导入 Excel → 调整签名位置并预览 → 合成与下载。数据保存在本机浏览器。</p>
       </div>
       <button type="button" class="ghost" id="btnGuide" aria-haspopup="dialog">使用指南</button>
@@ -503,6 +525,13 @@
 
   <script>
 (function () {
+  (function syncVersionUi() {
+    var ver = document.documentElement.getAttribute('data-app-version') || '11.0.0';
+    var badge = document.getElementById('appVersionBadge');
+    if (badge) badge.textContent = 'V' + ver;
+    document.title = '处方笺签名小工具 · V' + ver;
+  })();
+
   /** 依次尝试的路径（不含域名，相对当前页面） */
   var TEMPLATE_BASES = [
     '美团处方笺模板.png',
@@ -519,7 +548,7 @@
    * http(s) 下可带版本号便于刷新缓存。
    */
   function buildTemplateSrcList() {
-    var v = encodeURIComponent(window.APP_ASSET_VERSION || '1');
+    var v = encodeURIComponent(window.APP_ASSET_VERSION || '11.0.0');
     var isHttp = typeof location !== 'undefined' && (location.protocol === 'http:' || location.protocol === 'https:');
     return TEMPLATE_BASES.map(function (f) {
       return isHttp ? (f + '?v=' + v) : f;
@@ -676,7 +705,7 @@
   function fontAssetQuery() {
     if (typeof location === 'undefined') return '?v=1';
     if (location.protocol === 'file:') return '';
-    return '?v=' + encodeURIComponent(document.documentElement.getAttribute('data-app-version') || '1');
+    return '?v=' + encodeURIComponent(document.documentElement.getAttribute('data-app-version') || '11.0.0');
   }
 
   /**
