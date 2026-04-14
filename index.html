@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-app-version="10.0.4">
+<html lang="zh-CN" data-app-version="11.0.0">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>V3.0 处方笺签名小工具</title>
+  <title>处方笺签名小工具</title>
   <script>
-    window.APP_ASSET_VERSION = document.documentElement.getAttribute('data-app-version') || '10.0.4';
+    window.APP_ASSET_VERSION = document.documentElement.getAttribute('data-app-version') || '11.0.0';
     (function () {
       var v = encodeURIComponent(window.APP_ASSET_VERSION);
       var urls = [
@@ -68,14 +68,27 @@
       font-size: 14px;
     }
     .wrap { max-width: 1100px; margin: 0 auto; padding: 28px 20px 56px; }
-    .hero {
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
       margin-bottom: 28px;
       padding-bottom: 20px;
       border-bottom: 1px solid var(--border);
     }
-    .hero h1 { font-size: 1.4rem; font-weight: 600; margin: 0 0 6px; }
-    .hero p { margin: 0; color: var(--muted); font-size: 0.875rem; }
-    .hero .ver { margin-top: 10px; font-size: 0.75rem; color: var(--muted); }
+    .hero-main { flex: 1; min-width: 0; }
+    .hero-main h1 { font-size: 1.4rem; font-weight: 600; margin: 0 0 6px; }
+    .hero-main p { margin: 0; color: var(--muted); font-size: 0.875rem; }
+    #btnGuide {
+      flex-shrink: 0;
+      white-space: nowrap;
+      margin-top: 2px;
+    }
+    @media (max-width: 560px) {
+      .top-bar { flex-direction: column; align-items: stretch; }
+      #btnGuide { width: 100%; }
+    }
     .tier {
       margin-bottom: 22px;
       border-radius: var(--radius);
@@ -155,6 +168,7 @@
       justify-content: center;
       padding: 20px;
     }
+    #guideModalBack { z-index: 110; }
     .modal-back.show { display: flex; }
     .modal {
       background: var(--surface);
@@ -166,6 +180,48 @@
       overflow: hidden;
       display: flex;
       flex-direction: column;
+    }
+    .modal.wide { max-width: 640px; }
+    .guide-body { font-size: 0.875rem; line-height: 1.65; color: var(--text); }
+    .guide-body h3 {
+      font-size: 0.95rem;
+      font-weight: 600;
+      margin: 1.25em 0 0.5em;
+      color: var(--text);
+    }
+    .guide-body h3:first-child { margin-top: 0; }
+    .guide-body p { margin: 0 0 0.75em; color: var(--muted); }
+    .guide-body p strong, .guide-body li strong { color: var(--text); }
+    .guide-body ul { margin: 0 0 0.75em; padding-left: 1.25em; color: var(--muted); }
+    .guide-body li { margin-bottom: 0.35em; }
+    .guide-body pre.diagram {
+      margin: 0.6em 0 1em;
+      padding: 14px 16px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.72rem;
+      line-height: 1.45;
+      overflow-x: auto;
+      color: #b8c5d9;
+      font-family: ui-monospace, "Menlo", monospace;
+    }
+    .guide-body .example {
+      margin: 0.5em 0 1em;
+      padding: 10px 14px;
+      background: rgba(77, 159, 255, 0.08);
+      border-radius: 8px;
+      font-size: 0.8125rem;
+      color: var(--text);
+    }
+    .guide-body .callout {
+      margin: 0.75em 0;
+      padding: 10px 12px;
+      border-left: 3px solid var(--accent);
+      background: var(--bg);
+      border-radius: 0 8px 8px 0;
+      font-size: 0.8125rem;
+      color: var(--muted);
     }
     .modal-h { padding: 16px 18px; border-bottom: 1px solid var(--border); font-weight: 600; }
     .modal-b { padding: 16px 18px; overflow-y: auto; flex: 1; }
@@ -215,10 +271,12 @@
 </head>
 <body>
   <div class="wrap">
-    <div class="hero">
-      <h1>处方笺签名小工具</h1>
-      <p>配置审核人池与门店 → 导入 Excel → 调整签名位置并预览 → 合成与下载。数据保存在本机浏览器。</p>
-      <div class="ver">静态资源版本 <code id="verDisplay"></code> · 发版请修改 <code>&lt;html data-app-version&gt;</code></div>
+    <div class="top-bar">
+      <div class="hero-main">
+        <h1>处方笺签名小工具</h1>
+        <p>配置审核人池与门店 → 导入 Excel → 调整签名位置并预览 → 合成与下载。数据保存在本机浏览器。</p>
+      </div>
+      <button type="button" class="ghost" id="btnGuide" aria-haspopup="dialog">使用指南</button>
     </div>
 
     <!-- 第一层 -->
@@ -227,7 +285,6 @@
         <span class="tier-num">1</span>
         <div>
           <div class="tier-title">审核人名单池</div>
-          <div class="tier-sub">每位审核人绑定 ziti1～ziti5 之一（与 index.html 同目录的 ziti1.ttf～ziti5.ttf）</div>
         </div>
       </div>
       <div class="tier-body">
@@ -240,8 +297,7 @@
           <thead><tr><th>姓名</th><th>字体</th><th style="width:72px">操作</th></tr></thead>
           <tbody id="poolTbody"></tbody>
         </table>
-        <p id="fontStatus" class="muted" style="margin-top:10px;">正在检测手写字体…</p>
-        <p class="muted" style="margin-top:6px;">名单池中的成员可在「门店编辑」里勾选到三类药师岗位。</p>
+        <p class="muted" style="margin-top:10px;">名单池中的成员可在「门店编辑」里勾选到三类药师岗位。</p>
       </div>
     </div>
 
@@ -342,11 +398,76 @@
         </div>
       </div>
     </div>
+  </div>
 
-    <div class="tier" style="margin-top:20px;border-style:dashed;">
-      <div class="tier-body">
-        <p class="muted" style="margin:0;"><strong>字体文件：</strong>请将 <code>ziti1.ttf</code>～<code>ziti5.ttf</code> 与 <code>index.html</code> 放在<strong>同一文件夹</strong>（当前默认配置）。仍支持旧目录结构 <code>字体1/font.ttf</code> 等作为备选回退。页顶「手写字体」绿字为 5/5 即表示 Canvas 将使用自定义字体而非系统黑体。</p>
-        <p class="muted" style="margin:10px 0 0;"><strong>模板图：</strong>与 <code>index.html</code> 同级放置 <code>美团处方笺模板.png</code>（或 .jpg），或放在 <code>美团处方笺模板/</code>、<code>assets/</code> 子目录（见代码 <code>TEMPLATE_BASES</code>）。<strong>若双击用浏览器「文件」方式打开本地 HTML</strong>，请勿在文件名上加查询参数——本页已对 <code>file://</code> 自动去掉 <code>?v=</code>；若仍失败，请用本地 HTTP 服务（如 <code>npx serve</code>）打开项目。</p>
+  <!-- 使用指南 -->
+  <div class="modal-back" id="guideModalBack" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
+    <div class="modal wide">
+      <div class="modal-h" id="guideTitle">使用指南</div>
+      <div class="modal-b guide-body">
+        <h3>先跟你打个招呼</h3>
+        <p>你好，我是这个工具的「说明书人格」。下面我会用尽量像人说话的方式，带你从零走一遍。不用一次记完，照着步骤点就行。</p>
+
+        <h3>整体在干什么？（一图胜千言）</h3>
+        <p>你可以把它想成一条小流水线：</p>
+        <pre class="diagram">  ┌──────────────┐     ┌──────────────┐     ┌──────────────┐
+  │ ① 名单池     │ ──▶ │ ② 门店配置   │ ──▶ │ ③ 导入 Excel │
+  │ 人名 + 字体  │     │ 每家店选谁签 │     │ 处方链接进来  │
+  └──────────────┘     └──────────────┘     └──────┬───────┘
+                                                    │
+                     ┌──────────────┐     ┌─────────▼────────┐
+                     │ ⑤ 下载 ZIP   │ ◀── │ ④ 调位置 + 合成  │
+                     │ 按店、按日期 │     │ 预览对了再批量出 │
+                     └──────────────┘     └──────────────────┘</pre>
+
+        <h3>第 1 步：审核人名单池</h3>
+        <p>这里放「可能会出现在处方上的人名」。每个人选一种手写体（字体 1～5），点「加入名单池」。</p>
+        <div class="example">例如：张三选「字体 1」，李四选「字体 2」。以后在门店里勾选他们，系统就会用对应的手写体去画名字。</div>
+
+        <h3>第 2 步：门店配置</h3>
+        <p>点「新增门店」或某行的「编辑」。门店名称建议你<strong>和 Excel 里「门店名称」列完全一致</strong>（不要多空格、不要简称不一致），否则系统会对不上号。</p>
+        <p>弹窗里三类药师都可以多选名单池里的人：</p>
+        <ul>
+          <li><strong>审核药师</strong>、<strong>调剂药师</strong>、<strong>发药药师</strong>——从名单池勾选即可。</li>
+          <li>每一类里勾了多个人时，每条处方会<strong>随机抽一位</strong>来显示，用来模拟不同值班同事签字的效果。</li>
+        </ul>
+        <div class="callout">小技巧：先配好一两家试点门店，导入几条数据试跑通，再批量加店。</div>
+
+        <h3>第 3 步：Excel 里要有什么？</h3>
+        <p>表头里需要能识别这些列（名字差一点也行，工具会尽量猜）：</p>
+        <ul>
+          <li><strong>门店名称</strong>——必须和你在上一步配置的店名对得上。</li>
+          <li><strong>日期</strong>、<strong>美团订单号</strong>、<strong>患者姓名</strong>——用于展示和打包命名。</li>
+          <li><strong>处方笺图片链接</strong>——每条一个可访问的图片地址。</li>
+        </ul>
+        <div class="example">想象表格里有一行：门店是「幸福路店」，患者「王五」，链接是一串以 http 开头的图片 URL——导入后就会出现在下面的列表里。</div>
+
+        <h3>第 4 步：签名位置与预览</h3>
+        <p>左边填三类药师的<strong>字号</strong>和<strong>坐标（X、Y）</strong>，原点在模板图左上角。右边预览会尽量接近最终效果。</p>
+        <p>右上角「预览门店」可以切换看不同门店的随机签字效果。点「恢复默认参数」可一键回到内置推荐坐标。</p>
+        <pre class="diagram">  模板图左上角 (0,0)
+       ●────────────────────────────▶ X
+       │
+       │     …处方内容…
+       │
+       ▼ Y    审核 / 调剂 / 发药 三处签名落点由你填的坐标决定</pre>
+
+        <h3>第 5 步：合成与下载</h3>
+        <p>点「开始合成全部」，等进度走完。成功后「下载 ZIP」会亮起来。</p>
+        <p>下载规则：<strong>每个门店 × 每一天</strong>一个压缩包，包里是该天该店所有处方图，文件名用<strong>患者姓名</strong>（重名会自动加后缀）。</p>
+        <div class="example">假如你导入了 2 家店、3 天的数据，最多可能一次触发 6 个 ZIP；浏览器有时会问你是否允许多文件下载，点允许即可。</div>
+
+        <h3>常见问题（真人版吐槽）</h3>
+        <ul>
+          <li><strong>图片一直失败？</strong>多半是链接所在网站不允许浏览器跨域读取图片。换可访问的图床或让技术给图片域名开 CORS。</li>
+          <li><strong>预览空白或合成报模板错误？</strong>需要把处方<strong>模板图</strong>放在和本页面一起的文件夹里，文件名按运维同事提供的为准（一般叫「美团处方笺模板」那张）。</li>
+          <li><strong>刷新页面配置还在吗？</strong>在。数据存在本机浏览器里；换电脑或清站点数据后要重新配一遍。</li>
+        </ul>
+
+        <div class="callout">如果你卡在某一步，把「哪一步 + 界面提示原文」发给同事，比截图一堆红字更好排查。</div>
+      </div>
+      <div class="modal-f">
+        <button type="button" id="guideClose">我知道了</button>
       </div>
     </div>
   </div>
@@ -382,8 +503,6 @@
 
   <script>
 (function () {
-  document.getElementById('verDisplay').textContent = window.APP_ASSET_VERSION || '';
-
   /** 依次尝试的路径（不含域名，相对当前页面） */
   var TEMPLATE_BASES = [
     '美团处方笺模板.png',
@@ -417,6 +536,23 @@
     if (typeof XLSX !== 'undefined' && typeof JSZip !== 'undefined') fn();
     else window.addEventListener('rx-sign-deps-ready', fn, { once: true });
   }
+
+  (function bindGuideModal() {
+    var back = document.getElementById('guideModalBack');
+    var btn = document.getElementById('btnGuide');
+    var close = document.getElementById('guideClose');
+    if (btn && back) {
+      btn.addEventListener('click', function () { back.classList.add('show'); });
+    }
+    if (close && back) {
+      close.addEventListener('click', function () { back.classList.remove('show'); });
+    }
+    if (back) {
+      back.addEventListener('click', function (e) {
+        if (e.target === back) back.classList.remove('show');
+      });
+    }
+  })();
 
   whenDepsReady(function main() {
 
