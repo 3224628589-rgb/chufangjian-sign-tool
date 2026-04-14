@@ -1,0 +1,1277 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-app-version="10.0.4">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>V3.0 处方笺签名小工具</title>
+  <script>
+    window.APP_ASSET_VERSION = document.documentElement.getAttribute('data-app-version') || '10.0.4';
+    (function () {
+      var v = encodeURIComponent(window.APP_ASSET_VERSION);
+      var urls = [
+        'https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js',
+        'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'
+      ];
+      var i = 0;
+      function next() {
+        if (i >= urls.length) {
+          window.dispatchEvent(new CustomEvent('rx-sign-deps-ready'));
+          return;
+        }
+        var s = document.createElement('script');
+        s.src = urls[i++] + '?v=' + v;
+        s.onload = next;
+        s.onerror = function () { console.error('脚本加载失败:', s.src); next(); };
+        document.head.appendChild(s);
+      }
+      next();
+    })();
+  </script>
+  <!-- 手写字体：同目录 ziti1.ttf～ziti5.ttf（脚本写入 @font-face，发版改 data-app-version 可刷缓存） -->
+  <style id="bundledFontFaces"></style>
+  <script>
+    /* 与同目录 index.html 并列：ziti1.ttf～ziti5.ttf；备选旧路径 字体n/font.ttf */
+    (function () {
+      var proto = typeof location !== 'undefined' ? location.protocol : '';
+      var q = (proto === 'http:' || proto === 'https:')
+        ? ('?v=' + encodeURIComponent(document.documentElement.getAttribute('data-app-version') || '1'))
+        : '';
+      var css = '';
+      for (var i = 1; i <= 5; i++) {
+        css += "@font-face{font-family:'RxHand" + i + "';src:url('ziti" + i + ".ttf" + q + "') format('truetype'),url('字体" + i + "/font.ttf" + q + "') format('truetype');font-display:swap;font-weight:400;font-style:normal;}\n";
+      }
+      var el = document.getElementById('bundledFontFaces');
+      if (el) el.textContent = css;
+    })();
+  </script>
+  <style>
+    :root {
+      --bg: #0c1017;
+      --surface: #151b26;
+      --elevated: #1c2433;
+      --border: #2a3548;
+      --text: #e9eef5;
+      --muted: #8b98ad;
+      --accent: #4d9fff;
+      --accent-hover: #3a8ae8;
+      --success: #3ee8a8;
+      --danger: #f07178;
+      --radius: 10px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      font-size: 14px;
+    }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 28px 20px 56px; }
+    .hero {
+      margin-bottom: 28px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+    }
+    .hero h1 { font-size: 1.4rem; font-weight: 600; margin: 0 0 6px; }
+    .hero p { margin: 0; color: var(--muted); font-size: 0.875rem; }
+    .hero .ver { margin-top: 10px; font-size: 0.75rem; color: var(--muted); }
+    .tier {
+      margin-bottom: 22px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      overflow: hidden;
+    }
+    .tier-h {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 18px;
+      background: var(--elevated);
+      border-bottom: 1px solid var(--border);
+    }
+    .tier-num {
+      width: 28px; height: 28px;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 0.8rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .tier-title { font-weight: 600; font-size: 0.95rem; }
+    .tier-sub { font-size: 0.78rem; color: var(--muted); margin-top: 2px; }
+    .tier-body { padding: 18px; }
+    .muted { color: var(--muted); font-size: 0.8125rem; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
+    .row:last-child { margin-bottom: 0; }
+    input[type="text"], input[type="number"], select {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 8px 11px;
+      font-size: 0.875rem;
+    }
+    input[type="number"] { width: 88px; }
+    button {
+      font-family: inherit;
+      font-size: 0.875rem;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 14px;
+      cursor: pointer;
+      font-weight: 500;
+      background: var(--accent);
+      color: #fff;
+    }
+    button:hover { background: var(--accent-hover); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.ghost { background: transparent; border: 1px solid var(--border); color: var(--text); }
+    button.ghost:hover { background: var(--elevated); }
+    button.small { padding: 5px 10px; font-size: 0.8125rem; }
+    button.danger { background: #8b3a3a; }
+    button.danger:hover { background: #a34444; }
+    table.data { width: 100%; border-collapse: collapse; font-size: 0.8125rem; }
+    table.data th, table.data td {
+      border: 1px solid var(--border);
+      padding: 9px 11px;
+      text-align: left;
+    }
+    table.data th { background: var(--bg); color: var(--muted); font-weight: 500; }
+    table.data tr:hover td { background: rgba(77, 159, 255, 0.06); }
+    .pill { font-size: 0.72rem; padding: 2px 7px; border-radius: 6px; background: var(--bg); color: var(--muted); }
+    .modal-back {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,.55);
+      z-index: 100;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .modal-back.show { display: flex; }
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      max-width: 520px;
+      width: 100%;
+      max-height: 90vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .modal-h { padding: 16px 18px; border-bottom: 1px solid var(--border); font-weight: 600; }
+    .modal-b { padding: 16px 18px; overflow-y: auto; flex: 1; }
+    .modal-f { padding: 12px 18px; border-top: 1px solid var(--border); display: flex; gap: 10px; justify-content: flex-end; }
+    .chk-group { margin-bottom: 14px; }
+    .chk-group h4 { margin: 0 0 8px; font-size: 0.85rem; color: var(--text); }
+    .chk-list { max-height: 120px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--bg); }
+    .chk-list label { display: block; padding: 4px 0; font-size: 0.8125rem; cursor: pointer; }
+    .layout-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 860px) { .layout-grid { grid-template-columns: 1fr; } }
+    .layout-form .grp { margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+    .layout-form .grp:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
+    .layout-form h4 { margin: 0 0 8px; font-size: 0.85rem; }
+    .layout-form .inline { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .layout-form label.mini { width: 52px; color: var(--muted); font-size: 0.75rem; }
+    #previewCanvas {
+      width: 100%;
+      max-height: 520px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #1a1a1a;
+      display: block;
+    }
+    .warn {
+      background: rgba(251, 191, 36, 0.1);
+      border: 1px solid rgba(251, 191, 36, 0.35);
+      color: #f5d78e;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 0.8125rem;
+      margin-top: 10px;
+    }
+    .progress-wrap { margin-top: 12px; display: none; }
+    .progress-wrap.show { display: block; }
+    .bar { height: 6px; background: var(--bg); border-radius: 3px; overflow: hidden; }
+    .bar > div { height: 100%; background: var(--accent); width: 0%; transition: width .12s; }
+    .log { margin-top: 8px; max-height: 120px; overflow-y: auto; font-size: 0.72rem; color: var(--muted); font-family: ui-monospace, monospace; }
+    .status-ok { color: var(--success); }
+    .status-err { color: var(--danger); }
+    .status-pending { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <h1>处方笺签名小工具</h1>
+      <p>配置审核人池与门店 → 导入 Excel → 调整签名位置并预览 → 合成与下载。数据保存在本机浏览器。</p>
+      <div class="ver">静态资源版本 <code id="verDisplay"></code> · 发版请修改 <code>&lt;html data-app-version&gt;</code></div>
+    </div>
+
+    <!-- 第一层 -->
+    <div class="tier">
+      <div class="tier-h">
+        <span class="tier-num">1</span>
+        <div>
+          <div class="tier-title">审核人名单池</div>
+          <div class="tier-sub">每位审核人绑定 ziti1～ziti5 之一（与 index.html 同目录的 ziti1.ttf～ziti5.ttf）</div>
+        </div>
+      </div>
+      <div class="tier-body">
+        <div class="row">
+          <input type="text" id="poolName" placeholder="审核人姓名" style="min-width:140px;" />
+          <select id="poolFont" title="字体"></select>
+          <button type="button" id="poolAdd" class="small">加入名单池</button>
+        </div>
+        <table class="data">
+          <thead><tr><th>姓名</th><th>字体</th><th style="width:72px">操作</th></tr></thead>
+          <tbody id="poolTbody"></tbody>
+        </table>
+        <p id="fontStatus" class="muted" style="margin-top:10px;">正在检测手写字体…</p>
+        <p class="muted" style="margin-top:6px;">名单池中的成员可在「门店编辑」里勾选到三类药师岗位。</p>
+      </div>
+    </div>
+
+    <!-- 第二层 -->
+    <div class="tier">
+      <div class="tier-h">
+        <span class="tier-num">2</span>
+        <div>
+          <div class="tier-title">门店配置</div>
+          <div class="tier-sub">维护门店名称，并为每个门店指定各类药师可选的审核人（从名单池勾选）</div>
+        </div>
+      </div>
+      <div class="tier-body">
+        <div class="row">
+          <button type="button" id="btnNewStore" class="ghost small">＋ 新增门店</button>
+        </div>
+        <table class="data">
+          <thead><tr><th>门店名称</th><th style="width:160px">操作</th></tr></thead>
+          <tbody id="storeTbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 第三层 -->
+    <div class="tier">
+      <div class="tier-h">
+        <span class="tier-num">3</span>
+        <div>
+          <div class="tier-title">导入 Excel</div>
+          <div class="tier-sub">需含：门店名称、日期、美团订单号、患者姓名、处方笺图片链接；门店名称须与上方配置一致</div>
+        </div>
+      </div>
+      <div class="tier-body">
+        <div class="row">
+          <input type="file" id="excelFile" accept=".xlsx,.xls" />
+          <button type="button" class="ghost small" id="clearRows">清空导入数据</button>
+        </div>
+        <div class="warn">处方图片 URL 需允许跨域（CORS），否则无法绘制。</div>
+        <p class="muted" id="rowsSummary" style="margin-top:12px;">尚未导入数据。</p>
+        <div style="overflow-x:auto;margin-top:10px;">
+          <table class="data">
+            <thead>
+              <tr>
+                <th>门店名称</th><th>日期</th><th>美团订单号</th><th>患者姓名</th><th>图片链接</th><th>状态</th>
+              </tr>
+            </thead>
+            <tbody id="tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- 第四层 -->
+    <div class="tier">
+      <div class="tier-h">
+        <span class="tier-num">4</span>
+        <div>
+          <div class="tier-title">签名位置与预览</div>
+          <div class="tier-sub">坐标以模板图左上角为原点；合成时会按实际处方图与模板尺寸比例缩放</div>
+        </div>
+      </div>
+      <div class="tier-body">
+        <div class="row" style="margin-bottom:14px;">
+          <button type="button" class="ghost small" id="btnLayoutReset">恢复默认参数</button>
+        </div>
+        <div class="layout-grid">
+          <div class="layout-form" id="layoutForm"></div>
+          <div>
+            <div class="row" style="margin-bottom:8px;">
+              <label class="muted">预览门店</label>
+              <select id="previewStoreSelect" style="min-width:220px;"></select>
+            </div>
+            <p class="muted" style="margin:0 0 8px;">基于「美团处方笺模板」；各岗位从该门店已选名单中随机取一人绘制。</p>
+            <canvas id="previewCanvas" width="800" height="600"></canvas>
+            <p class="muted" style="margin-top:8px;">若岗位未勾选审核人，显示「审核 / 调剂 / 发药」占位字。</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 第五层 -->
+    <div class="tier">
+      <div class="tier-h">
+        <span class="tier-num">5</span>
+        <div>
+          <div class="tier-title">合成与下载</div>
+          <div class="tier-sub">按门店 + 日期分包 ZIP，图片以患者姓名命名（规则同前）</div>
+        </div>
+      </div>
+      <div class="tier-body">
+        <div class="row">
+          <button type="button" id="btnProcess">开始合成全部</button>
+          <button type="button" class="ghost" id="btnDownload" disabled>下载 ZIP</button>
+        </div>
+        <div class="progress-wrap" id="progressWrap">
+          <div class="bar"><div id="progressBar"></div></div>
+          <div class="log" id="processLog"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tier" style="margin-top:20px;border-style:dashed;">
+      <div class="tier-body">
+        <p class="muted" style="margin:0;"><strong>字体文件：</strong>请将 <code>ziti1.ttf</code>～<code>ziti5.ttf</code> 与 <code>index.html</code> 放在<strong>同一文件夹</strong>（当前默认配置）。仍支持旧目录结构 <code>字体1/font.ttf</code> 等作为备选回退。页顶「手写字体」绿字为 5/5 即表示 Canvas 将使用自定义字体而非系统黑体。</p>
+        <p class="muted" style="margin:10px 0 0;"><strong>模板图：</strong>与 <code>index.html</code> 同级放置 <code>美团处方笺模板.png</code>（或 .jpg），或放在 <code>美团处方笺模板/</code>、<code>assets/</code> 子目录（见代码 <code>TEMPLATE_BASES</code>）。<strong>若双击用浏览器「文件」方式打开本地 HTML</strong>，请勿在文件名上加查询参数——本页已对 <code>file://</code> 自动去掉 <code>?v=</code>；若仍失败，请用本地 HTTP 服务（如 <code>npx serve</code>）打开项目。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 门店编辑弹窗 -->
+  <div class="modal-back" id="storeModalBack">
+    <div class="modal">
+      <div class="modal-h" id="storeModalTitle">编辑门店</div>
+      <div class="modal-b">
+        <div class="row" style="flex-direction:column;align-items:stretch;">
+          <label class="muted">门店名称</label>
+          <input type="text" id="modalStoreName" />
+        </div>
+        <div class="chk-group">
+          <h4>审核药师（可多选）</h4>
+          <div class="chk-list" id="chkAudit"></div>
+        </div>
+        <div class="chk-group">
+          <h4>调剂药师（可多选）</h4>
+          <div class="chk-list" id="chkDispense"></div>
+        </div>
+        <div class="chk-group">
+          <h4>发药药师（可多选）</h4>
+          <div class="chk-list" id="chkIssue"></div>
+        </div>
+      </div>
+      <div class="modal-f">
+        <button type="button" class="ghost" id="modalCancel">取消</button>
+        <button type="button" id="modalSave">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+(function () {
+  document.getElementById('verDisplay').textContent = window.APP_ASSET_VERSION || '';
+
+  /** 依次尝试的路径（不含域名，相对当前页面） */
+  var TEMPLATE_BASES = [
+    '美团处方笺模板.png',
+    '美团处方笺模板.jpg',
+    '美团处方笺模板.jpeg',
+    '美团处方笺模板/美团处方笺模板.png',
+    '美团处方笺模板/美团处方笺模板.jpg',
+    'assets/美团处方笺模板.png',
+    'assets/美团处方笺模板.jpg'
+  ];
+
+  /**
+   * file:// 打开本地文件时，URL 不能带 ?v=，否则浏览器按磁盘路径找不到文件；
+   * http(s) 下可带版本号便于刷新缓存。
+   */
+  function buildTemplateSrcList() {
+    var v = encodeURIComponent(window.APP_ASSET_VERSION || '1');
+    var isHttp = typeof location !== 'undefined' && (location.protocol === 'http:' || location.protocol === 'https:');
+    return TEMPLATE_BASES.map(function (f) {
+      return isHttp ? (f + '?v=' + v) : f;
+    });
+  }
+
+  var DEFAULT_LAYOUT = {
+    audit: { size: 20, x: 179, y: 847 },
+    dispense: { size: 20, x: 411, y: 847 },
+    issue: { size: 20, x: 656, y: 847 }
+  };
+
+  function whenDepsReady(fn) {
+    if (typeof XLSX !== 'undefined' && typeof JSZip !== 'undefined') fn();
+    else window.addEventListener('rx-sign-deps-ready', fn, { once: true });
+  }
+
+  whenDepsReady(function main() {
+
+  var DB_NAME = 'rx-sign-tool-v3';
+  var DB_VER = 1;
+  var STORE_KV = 'kv';
+
+  /** @type {{ id: string, name: string, fontId: number }[]} */
+  var auditorPool = [];
+  /** @type {{ id: string, name: string, auditIds: string[], dispenseIds: string[], issueIds: string[] }[]} */
+  var stores = [];
+  var layout = JSON.parse(JSON.stringify(DEFAULT_LAYOUT));
+  var rows = [];
+  var templateImage = null;
+  var editingStoreId = null;
+  var previewTimer = null;
+
+  function openDb() {
+    return new Promise(function (resolve, reject) {
+      var r = indexedDB.open(DB_NAME, DB_VER);
+      r.onerror = function () { reject(r.error); };
+      r.onsuccess = function () { resolve(r.result); };
+      r.onupgradeneeded = function (e) {
+        var db = e.target.result;
+        if (!db.objectStoreNames.contains(STORE_KV)) db.createObjectStore(STORE_KV);
+      };
+    });
+  }
+
+  function idbGet(key) {
+    return openDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(STORE_KV, 'readonly');
+        var req = tx.objectStore(STORE_KV).get(key);
+        req.onsuccess = function () { resolve(req.result); };
+        req.onerror = function () { reject(req.error); };
+      });
+    });
+  }
+
+  function idbSet(key, val) {
+    return openDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(STORE_KV, 'readwrite');
+        tx.objectStore(STORE_KV).put(val, key);
+        tx.oncomplete = function () { resolve(); };
+        tx.onerror = function () { reject(tx.error); };
+      });
+    });
+  }
+
+  function idbDelete(key) {
+    return openDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(STORE_KV, 'readwrite');
+        tx.objectStore(STORE_KV).delete(key);
+        tx.oncomplete = function () { resolve(); };
+        tx.onerror = function () { reject(tx.error); };
+      });
+    });
+  }
+
+  function persistAll() {
+    return Promise.all([
+      idbSet('auditorPool', auditorPool),
+      idbSet('stores', stores),
+      idbSet('layout', layout),
+      persistRows()
+    ]);
+  }
+
+  function persistRows() {
+    var slim = rows.map(function (r) {
+      var o = {};
+      for (var k in r) if (k !== 'blob') o[k] = r[k];
+      return o;
+    });
+    return idbSet('rows', slim).then(function () {
+      return Promise.all(rows.map(function (row) {
+        var k = 'blob:' + row.id;
+        if (row.status === 'done' && row.blob) {
+          return row.blob.arrayBuffer().then(function (ab) { return idbSet(k, ab); });
+        }
+        return idbDelete(k);
+      }));
+    });
+  }
+
+  function loadPersisted() {
+    return idbGet('auditorPool').then(function (p) {
+      if (Array.isArray(p)) auditorPool = p;
+      return idbGet('stores');
+    }).then(function (s) {
+      if (Array.isArray(s)) stores = s;
+      return idbGet('layout');
+    }).then(function (l) {
+      if (l && typeof l === 'object') layout = Object.assign(JSON.parse(JSON.stringify(DEFAULT_LAYOUT)), l);
+      return idbGet('rows');
+    }).then(function (r) {
+      if (!Array.isArray(r)) return;
+      rows = r;
+      return Promise.all(rows.map(function (row) {
+        if (row.status !== 'done') return;
+        return idbGet('blob:' + row.id).then(function (ab) {
+          if (ab instanceof ArrayBuffer) row.blob = new Blob([ab], { type: 'image/png' });
+          else { row.status = 'pending'; row.error = undefined; }
+        });
+      }));
+    }).catch(function (e) { console.warn(e); });
+  }
+
+  function uid() {
+    return 'x' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+  }
+
+  function fontFamily(fontId) {
+    return 'RxHand' + fontId;
+  }
+
+  /** http(s) 带版本 query；file:// 不带，避免本地路径含 ? 找不到文件 */
+  function fontAssetQuery() {
+    if (typeof location === 'undefined') return '?v=1';
+    if (location.protocol === 'file:') return '';
+    return '?v=' + encodeURIComponent(document.documentElement.getAttribute('data-app-version') || '1');
+  }
+
+  /**
+   * 用 FontFace API 再注册一遍，确保进入 document.fonts，Canvas 能命中（部分环境仅靠 @font-face 不稳定）。
+   */
+  function registerRxFontsWithFontFaceAPI() {
+    if (typeof FontFace === 'undefined') return Promise.resolve();
+    var q = fontAssetQuery();
+    var jobs = [];
+    for (var i = 1; i <= 5; i++) {
+      (function (idx) {
+        var fam = 'RxHand' + idx;
+        var primary = 'ziti' + idx + '.ttf' + q;
+        var ff = new FontFace(fam, 'url("' + primary + '")');
+        jobs.push(
+          ff.load()
+            .then(function (loaded) {
+              document.fonts.add(loaded);
+            })
+            .catch(function () {
+              var alt = '字体' + idx + '/font.ttf' + q;
+              var ff2 = new FontFace(fam, 'url("' + alt + '")');
+              return ff2.load().then(function (l2) {
+                document.fonts.add(l2);
+              });
+            })
+            .catch(function (e) {
+              console.warn('RxHand' + idx + ' 加载失败', e);
+            })
+        );
+      })(i);
+    }
+    return Promise.all(jobs).then(function () {
+      if (document.fonts && document.fonts.ready) return document.fonts.ready;
+    });
+  }
+
+  function updateFontStatus() {
+    var el = document.getElementById('fontStatus');
+    if (!el) return;
+    if (!document.fonts || !document.fonts.check) {
+      el.textContent = '当前浏览器无法检测 @font-face（请换 Chrome / Edge 新版）';
+      el.style.color = '#f07178';
+      return;
+    }
+    var bad = [];
+    for (var i = 1; i <= 5; i++) {
+      if (!document.fonts.check('24px "' + fontFamily(i) + '"')) bad.push('ziti' + i + '.ttf');
+    }
+    if (bad.length === 0) {
+      el.textContent = '手写字体已就绪：ziti1～ziti5 均已加载，Canvas 将使用自定义字体（5/5）';
+      el.style.color = '#3ee8a8';
+    } else {
+      el.textContent = '未加载：' + bad.join('、') + '。请与 index.html 同目录放置，或用 npx serve / GitHub Pages 以 http 访问。';
+      el.style.color = '#f07178';
+    }
+  }
+
+  /**
+   * Canvas 在字体尚未完成加载时会直接用回退字体绘制；对五种 RxHand 预加载多档字号（字体名加引号与 @font-face 一致）。
+   */
+  function ensureBundledFontsLoaded() {
+    if (!document.fonts || !document.fonts.load) return Promise.resolve();
+    var jobs = [];
+    var sizes = [14, 16, 18, 20, 24, 28, 32, 40, 56, 72, 100, 140, 200];
+    for (var i = 1; i <= 5; i++) {
+      var famQuoted = '"' + fontFamily(i) + '"';
+      for (var si = 0; si < sizes.length; si++) {
+        jobs.push(document.fonts.load(sizes[si] + 'px ' + famQuoted).catch(function () { return []; }));
+      }
+    }
+    return Promise.all(jobs)
+      .then(function () { return document.fonts.ready; })
+      .catch(function () {});
+  }
+
+  function poolEntry(id) {
+    for (var i = 0; i < auditorPool.length; i++) if (auditorPool[i].id === id) return auditorPool[i];
+    return null;
+  }
+
+  function randomPick(ids) {
+    if (!ids || !ids.length) return null;
+    return ids[Math.floor(Math.random() * ids.length)];
+  }
+
+  function storeByName(name) {
+    var n = String(name || '').trim();
+    for (var i = 0; i < stores.length; i++) if (stores[i].name === n) return stores[i];
+    return null;
+  }
+
+  function fillFontSelect(sel) {
+    sel.innerHTML = '';
+    for (var i = 1; i <= 5; i++) {
+      var o = document.createElement('option');
+      o.value = String(i);
+      o.textContent = '字体 ' + i + '（ziti' + i + '.ttf）';
+      sel.appendChild(o);
+    }
+  }
+  fillFontSelect(document.getElementById('poolFont'));
+
+  function renderPoolTable() {
+    var tb = document.getElementById('poolTbody');
+    tb.innerHTML = '';
+    auditorPool.forEach(function (e) {
+      var tr = document.createElement('tr');
+      tr.innerHTML = '<td>' + escHtml(e.name) + '</td><td><span class="pill">字体 ' + e.fontId + '</span></td><td><button type="button" class="danger small pool-del" data-id="' + escAttr(e.id) + '">删除</button></td>';
+      tb.appendChild(tr);
+    });
+    tb.querySelectorAll('.pool-del').forEach(function (btn) {
+      btn.onclick = function () {
+        var id = btn.getAttribute('data-id');
+        if (!confirm('从名单池删除？将从所有门店勾选关系中移除该成员。')) return;
+        auditorPool = auditorPool.filter(function (x) { return x.id !== id; });
+        stores.forEach(function (s) {
+          s.auditIds = s.auditIds.filter(function (x) { return x !== id; });
+          s.dispenseIds = s.dispenseIds.filter(function (x) { return x !== id; });
+          s.issueIds = s.issueIds.filter(function (x) { return x !== id; });
+        });
+        persistAll().then(function () { renderPoolTable(); renderStoreTable(); schedulePreview(); });
+      };
+    });
+  }
+
+  function renderStoreTable() {
+    var tb = document.getElementById('storeTbody');
+    tb.innerHTML = '';
+    stores.forEach(function (s) {
+      var tr = document.createElement('tr');
+      tr.innerHTML = '<td>' + escHtml(s.name) + '</td><td><button type="button" class="ghost small store-edit" data-id="' + escAttr(s.id) + '">编辑</button> <button type="button" class="danger small store-del" data-id="' + escAttr(s.id) + '">删除</button></td>';
+      tb.appendChild(tr);
+    });
+    tb.querySelectorAll('.store-edit').forEach(function (btn) {
+      btn.onclick = function () { openStoreModal(btn.getAttribute('data-id')); };
+    });
+    tb.querySelectorAll('.store-del').forEach(function (btn) {
+      btn.onclick = function () {
+        if (!confirm('删除该门店配置？')) return;
+        var id = btn.getAttribute('data-id');
+        stores = stores.filter(function (s) { return s.id !== id; });
+        persistAll().then(function () { renderStoreTable(); schedulePreview(); });
+      };
+    });
+    fillPreviewStoreSelect();
+  }
+
+  function fillPreviewStoreSelect() {
+    var sel = document.getElementById('previewStoreSelect');
+    var prev = sel.value;
+    sel.innerHTML = '';
+    if (!stores.length) {
+      var ph = document.createElement('option');
+      ph.value = '';
+      ph.textContent = '（请先添加门店）';
+      sel.appendChild(ph);
+    } else {
+      stores.forEach(function (s) {
+        var o = document.createElement('option');
+        o.value = s.id;
+        o.textContent = s.name || '(未命名)';
+        sel.appendChild(o);
+      });
+    }
+    if (prev && stores.some(function (s) { return s.id === prev; })) sel.value = prev;
+    else if (sel.options.length) sel.selectedIndex = 0;
+    if (!sel._rxPreviewBound) {
+      sel._rxPreviewBound = true;
+      sel.addEventListener('change', function () { schedulePreview(); });
+    }
+  }
+
+  function buildLayoutForm() {
+    var el = document.getElementById('layoutForm');
+    var roles = [
+      { key: 'audit', label: '审核药师' },
+      { key: 'dispense', label: '调剂药师' },
+      { key: 'issue', label: '发药药师' }
+    ];
+    el.innerHTML = '';
+    roles.forEach(function (r) {
+      var L = layout[r.key];
+      var div = document.createElement('div');
+      div.className = 'grp';
+      div.innerHTML =
+        '<h4>' + r.label + '</h4>' +
+        '<div class="inline">' +
+        '<span class="mini">字号</span><input type="number" min="8" max="200" step="1" data-role="' + r.key + '" data-field="size" value="' + L.size + '" />' +
+        '<span class="mini">X</span><input type="number" min="0" max="9999" step="1" data-role="' + r.key + '" data-field="x" value="' + L.x + '" />' +
+        '<span class="mini">Y</span><input type="number" min="0" max="9999" step="1" data-role="' + r.key + '" data-field="y" value="' + L.y + '" />' +
+        '</div>';
+      el.appendChild(div);
+    });
+    el.querySelectorAll('input[data-role]').forEach(function (inp) {
+      inp.addEventListener('input', function () {
+        var role = inp.getAttribute('data-role');
+        var field = inp.getAttribute('data-field');
+        var v = parseInt(inp.value, 10);
+        if (!isNaN(v)) layout[role][field] = v;
+        persistAll();
+        schedulePreview();
+      });
+    });
+  }
+
+  function resetLayoutDefaults() {
+    layout = JSON.parse(JSON.stringify(DEFAULT_LAYOUT));
+    buildLayoutForm();
+    persistAll();
+    schedulePreview();
+  }
+
+  function loadTemplateImage() {
+    return new Promise(function (resolve, reject) {
+      if (templateImage && templateImage.complete) return resolve(templateImage);
+      var srcs = buildTemplateSrcList();
+      var idx = 0;
+      function tryOne() {
+        if (idx >= srcs.length) {
+          templateImage = null;
+          return reject(new Error('未找到模板图'));
+        }
+        var img = new Image();
+        /* file:// 本地打开时不要设 crossOrigin，否则模板图常加载失败 */
+        if (typeof location !== 'undefined' && location.protocol !== 'file:') {
+          img.crossOrigin = 'anonymous';
+        }
+        img.onload = function () {
+          templateImage = img;
+          resolve(img);
+        };
+        img.onerror = function () {
+          idx++;
+          tryOne();
+        };
+        img.src = srcs[idx];
+      }
+      tryOne();
+    });
+  }
+
+  function scaleForImage(actualW, actualH, templateW, templateH) {
+    var sx = actualW / templateW;
+    var sy = actualH / templateH;
+    return { sx: sx, sy: sy, sFont: Math.min(sx, sy) };
+  }
+
+  function drawSignaturesOnCanvas(ctx, W, H, templateW, templateH, store, usePlaceholder) {
+    var sc = scaleForImage(W, H, templateW, templateH);
+
+    function drawRole(roleKey, placeholder) {
+      var L = layout[roleKey];
+      var pid = null;
+      if (store) pid = randomPick(store[roleKey === 'audit' ? 'auditIds' : roleKey === 'dispense' ? 'dispenseIds' : 'issueIds']);
+      var entry = pid ? poolEntry(pid) : null;
+      var text = entry ? entry.name : (usePlaceholder ? placeholder : '');
+      if (!text) return;
+      var fontId = entry ? entry.fontId : 1;
+      var x = L.x * sc.sx;
+      var y = L.y * sc.sy;
+      var size = L.size * sc.sFont;
+      ctx.save();
+      /* 字体名加引号，与 @font-face 中 RxHand1 等一致，避免被解析错误 */
+      ctx.font = size + 'px "' + fontFamily(fontId) + '", serif';
+      ctx.fillStyle = '#1a1a1a';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, x, y);
+      ctx.restore();
+    }
+
+    drawRole('audit', '审核');
+    drawRole('dispense', '调剂');
+    drawRole('issue', '发药');
+  }
+
+  function schedulePreview() {
+    if (previewTimer) clearTimeout(previewTimer);
+    previewTimer = setTimeout(runPreview, 160);
+  }
+
+  function runPreview() {
+    var canvas = document.getElementById('previewCanvas');
+    var ctx = canvas.getContext('2d');
+    loadTemplateImage().then(function (img) {
+      var tw = img.naturalWidth;
+      var th = img.naturalHeight;
+      var maxW = 560;
+      var scale = Math.min(1, maxW / tw);
+      var cw = Math.round(tw * scale);
+      var ch = Math.round(th * scale);
+      canvas.width = cw;
+      canvas.height = ch;
+      ctx.drawImage(img, 0, 0, cw, ch);
+      var sid = document.getElementById('previewStoreSelect').value;
+      var store = stores.find(function (s) { return s.id === sid; }) || stores[0] || null;
+      return ensureBundledFontsLoaded().then(function () {
+        drawSignaturesOnCanvas(ctx, cw, ch, tw, th, store, true);
+      });
+    }).catch(function () {
+      canvas.width = 400;
+      canvas.height = 120;
+      ctx.fillStyle = '#2a3548';
+      ctx.fillRect(0, 0, 400, 120);
+      ctx.fillStyle = '#8b98ad';
+      ctx.font = '14px sans-serif';
+      ctx.fillText('未加载模板。请把模板图与 index.html 放同目录并命名为', 10, 40);
+      ctx.fillText('美团处方笺模板.png；若用「文件」本地打开，勿改文件名；', 10, 58);
+      ctx.fillText('或用 VS Code Live Server / npx serve 通过 http 访问。', 10, 76);
+    });
+  }
+
+  function composeRowImage(imageUrl, store) {
+    return loadTemplateImage()
+      .then(function () {
+        return ensureBundledFontsLoaded();
+      })
+      .then(function () {
+        return new Promise(function (resolve, reject) {
+          var base = new Image();
+          base.crossOrigin = 'anonymous';
+          base.onload = function () {
+            var W = base.naturalWidth;
+            var H = base.naturalHeight;
+            var tw = templateImage.naturalWidth;
+            var th = templateImage.naturalHeight;
+            var canvas = document.createElement('canvas');
+            canvas.width = W;
+            canvas.height = H;
+            var ctx = canvas.getContext('2d');
+            ctx.drawImage(base, 0, 0);
+            drawSignaturesOnCanvas(ctx, W, H, tw, th, store, false);
+            canvas.toBlob(function (blob) {
+              if (!blob) reject(new Error('导出失败'));
+              else resolve(blob);
+            }, 'image/png');
+          };
+          base.onerror = function () { reject(new Error('处方图加载失败')); };
+          base.src = imageUrl;
+        });
+      });
+  }
+
+  function openStoreModal(storeId) {
+    editingStoreId = storeId;
+    var s = stores.find(function (x) { return x.id === storeId; });
+    document.getElementById('storeModalTitle').textContent = (s && s.name && s.name.trim()) ? '编辑门店' : '新增门店';
+    document.getElementById('modalStoreName').value = s ? s.name : '';
+    function fillChk(containerId, selectedIds) {
+      var box = document.getElementById(containerId);
+      box.innerHTML = '';
+      if (!auditorPool.length) {
+        box.innerHTML = '<span class="muted">请先在名单池添加审核人</span>';
+        return;
+      }
+      auditorPool.forEach(function (e) {
+        var id = 'c_' + containerId + '_' + e.id;
+        var lab = document.createElement('label');
+        var ck = document.createElement('input');
+        ck.type = 'checkbox';
+        ck.value = e.id;
+        ck.id = id;
+        ck.checked = selectedIds.indexOf(e.id) >= 0;
+        lab.appendChild(ck);
+        lab.appendChild(document.createTextNode(' ' + e.name + ' '));
+        var span = document.createElement('span');
+        span.className = 'pill';
+        span.textContent = '字体' + e.fontId;
+        lab.appendChild(span);
+        box.appendChild(lab);
+      });
+    }
+    fillChk('chkAudit', s ? s.auditIds : []);
+    fillChk('chkDispense', s ? s.dispenseIds : []);
+    fillChk('chkIssue', s ? s.issueIds : []);
+    document.getElementById('storeModalBack').classList.add('show');
+  }
+
+  function closeStoreModal() {
+    document.getElementById('storeModalBack').classList.remove('show');
+    editingStoreId = null;
+  }
+
+  function readChecked(containerId) {
+    var box = document.getElementById(containerId);
+    var out = [];
+    box.querySelectorAll('input[type=checkbox]:checked').forEach(function (c) { out.push(c.value); });
+    return out;
+  }
+
+  document.getElementById('poolAdd').onclick = function () {
+    var name = document.getElementById('poolName').value.trim();
+    var fontId = parseInt(document.getElementById('poolFont').value, 10);
+    if (!name) { alert('请输入姓名'); return; }
+    if (fontId < 1 || fontId > 5) return;
+    auditorPool.push({ id: uid(), name: name, fontId: fontId });
+    document.getElementById('poolName').value = '';
+    persistAll().then(function () { renderPoolTable(); schedulePreview(); });
+  };
+
+  document.getElementById('btnNewStore').onclick = function () {
+    var s = { id: uid(), name: '', auditIds: [], dispenseIds: [], issueIds: [] };
+    stores.push(s);
+    openStoreModal(s.id);
+  };
+
+  document.getElementById('modalCancel').onclick = function () {
+    var s = stores.find(function (x) { return x.id === editingStoreId; });
+    if (s && !String(s.name || '').trim()) {
+      stores = stores.filter(function (x) { return x.id !== editingStoreId; });
+      persistAll().then(function () { renderStoreTable(); });
+    }
+    closeStoreModal();
+  };
+
+  document.getElementById('modalSave').onclick = function () {
+    var name = document.getElementById('modalStoreName').value.trim();
+    if (!name) { alert('请填写门店名称'); return; }
+    var s = stores.find(function (x) { return x.id === editingStoreId; });
+    if (!s) { closeStoreModal(); return; }
+    if (stores.some(function (x) { return x.id !== s.id && x.name === name; })) {
+      alert('门店名称已存在'); return;
+    }
+    s.name = name;
+    s.auditIds = readChecked('chkAudit');
+    s.dispenseIds = readChecked('chkDispense');
+    s.issueIds = readChecked('chkIssue');
+    persistAll().then(function () { renderStoreTable(); closeStoreModal(); schedulePreview(); });
+  };
+
+  document.getElementById('storeModalBack').onclick = function (e) {
+    if (e.target.id === 'storeModalBack') {
+      var s = stores.find(function (x) { return x.id === editingStoreId; });
+      if (s && !String(s.name || '').trim()) {
+        stores = stores.filter(function (x) { return x.id !== editingStoreId; });
+        persistAll().then(function () { renderStoreTable(); closeStoreModal(); });
+        return;
+      }
+      closeStoreModal();
+    }
+  };
+
+  document.getElementById('btnLayoutReset').onclick = function () { resetLayoutDefaults(); };
+
+  function normalizeHeader(h) {
+    if (h == null) return '';
+    return String(h).trim().toLowerCase().replace(/\s/g, '');
+  }
+
+  function mapColumns(headers) {
+    var idx = {};
+    headers.forEach(function (h, i) { idx[normalizeHeader(h)] = i; });
+    function pick() {
+      var names = Array.prototype.slice.call(arguments);
+      for (var i = 0; i < names.length; i++) {
+        var k = normalizeHeader(names[i]);
+        if (k in idx) return idx[k];
+      }
+      return -1;
+    }
+    return {
+      store: pick('门店名称', '门店', 'store', 'storename', '店铺名称'),
+      date: pick('日期', 'date', '处方日期'),
+      order: pick('美团订单号', '订单号', 'orderno', 'order', '订单编号'),
+      patient: pick('患者姓名', '姓名', '患者', 'patient', 'name'),
+      url: pick('处方笺图片链接', '图片链接', '处方图片', 'url', 'imageurl', 'link', '图片地址')
+    };
+  }
+
+  function excelSerialToDate(serial) {
+    if (typeof serial !== 'number' || !isFinite(serial)) return null;
+    var utc = Math.round((serial - 25569) * 86400 * 1000);
+    var d = new Date(utc);
+    return isNaN(d.getTime()) ? null : d;
+  }
+
+  function parseCellDate(val) {
+    if (val == null || val === '') return null;
+    if (val instanceof Date && !isNaN(val.getTime())) return val;
+    if (typeof val === 'number') return excelSerialToDate(val);
+    var s = String(val).trim();
+    var m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+    if (m) {
+      var d = new Date(+m[1], +m[2] - 1, +m[3]);
+      return isNaN(d.getTime()) ? null : d;
+    }
+    var d2 = new Date(s);
+    return isNaN(d2.getTime()) ? null : d2;
+  }
+
+  function dateKey(d) {
+    if (!d) return 'unknown';
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  function dateDisplayZh(d) {
+    if (!d) return '未知日期';
+    return (d.getMonth() + 1) + '月' + d.getDate() + '号';
+  }
+
+  document.getElementById('excelFile').onchange = function (e) {
+    var f = e.target.files && e.target.files[0];
+    if (!f) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var buf = reader.result;
+      var wb = XLSX.read(buf, { type: 'array', cellDates: true });
+      var sheet = wb.Sheets[wb.SheetNames[0]];
+      var data = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+      if (!data.length) { alert('表格为空'); return; }
+      var headers = data[0].map(function (c) { return String(c); });
+      var col = mapColumns(headers);
+      if (col.store < 0 || col.url < 0) {
+        alert('至少需要「门店名称」与「处方笺图片链接」列');
+        return;
+      }
+      var newRows = [];
+      for (var r = 1; r < data.length; r++) {
+        var line = data[r];
+        if (!line || !line.length) continue;
+        var store = String(line[col.store] ?? '').trim();
+        var imageUrl = String(line[col.url] ?? '').trim();
+        if (!store && !imageUrl) continue;
+        var d = col.date >= 0 ? parseCellDate(line[col.date]) : null;
+        newRows.push({
+          id: uid(),
+          store: store,
+          dateKey: dateKey(d),
+          dateDisplay: dateDisplayZh(d),
+          orderNo: col.order >= 0 ? String(line[col.order] ?? '').trim() : '',
+          patient: col.patient >= 0 ? String(line[col.patient] ?? '').trim() : '未命名',
+          imageUrl: imageUrl,
+          status: 'pending'
+        });
+      }
+      rows = newRows;
+      persistRows().then(function () { renderTable(); });
+    };
+    reader.readAsArrayBuffer(f);
+    e.target.value = '';
+  };
+
+  document.getElementById('clearRows').onclick = function () {
+    if (!confirm('清空导入的处方行？')) return;
+    Promise.all(rows.map(function (row) { return idbDelete('blob:' + row.id); })).then(function () {
+      rows = [];
+      return idbSet('rows', []);
+    }).then(function () { renderTable(); });
+  };
+
+  function renderTable() {
+    var tb = document.getElementById('tbody');
+    tb.innerHTML = '';
+    rows.forEach(function (row) {
+      var tr = document.createElement('tr');
+      var statusText = row.status === 'done' ? '已完成' : row.status === 'error' ? ('失败: ' + (row.error || '')) : row.status === 'processing' ? '处理中' : '待合成';
+      var statusClass = row.status === 'done' ? 'status-ok' : row.status === 'error' ? 'status-err' : 'status-pending';
+      tr.innerHTML =
+        '<td title="' + escAttr(row.store) + '">' + escHtml(row.store) + '</td>' +
+        '<td>' + escHtml(row.dateDisplay) + '</td>' +
+        '<td>' + escHtml(row.orderNo) + '</td>' +
+        '<td>' + escHtml(row.patient) + '</td>' +
+        '<td title="' + escAttr(row.imageUrl) + '">' + escHtml(trunc(row.imageUrl, 36)) + '</td>' +
+        '<td class="' + statusClass + '">' + escHtml(statusText) + '</td>';
+      tb.appendChild(tr);
+    });
+    var done = rows.filter(function (r) { return r.status === 'done'; }).length;
+    document.getElementById('rowsSummary').textContent = rows.length === 0 ? '尚未导入数据。' : ('共 ' + rows.length + ' 条，已完成 ' + done + ' 条。');
+    document.getElementById('btnDownload').disabled = done === 0;
+  }
+
+  function escHtml(s) {
+    var d = document.createElement('div');
+    d.textContent = s;
+    return d.innerHTML;
+  }
+  function escAttr(s) {
+    return String(s).replace(/"/g, '&quot;');
+  }
+  function trunc(s, n) {
+    s = String(s);
+    return s.length <= n ? s : s.slice(0, n) + '…';
+  }
+
+  document.getElementById('btnProcess').onclick = function () {
+    var logEl = document.getElementById('processLog');
+    var wrap = document.getElementById('progressWrap');
+    var bar = document.getElementById('progressBar');
+    logEl.textContent = '';
+    wrap.classList.add('show');
+
+    var indices = [];
+    for (var ri = 0; ri < rows.length; ri++) if (rows[ri].imageUrl) indices.push(ri);
+    if (!indices.length) { alert('没有可处理行'); wrap.classList.remove('show'); return; }
+
+    var total = indices.length;
+    var done = 0;
+
+    function finish() {
+      alert('合成结束');
+      wrap.classList.remove('show');
+    }
+
+    function step() {
+      if (!indices.length) {
+        bar.style.width = '100%';
+        return persistRows().then(function () { renderTable(); }).then(finish);
+      }
+      var idx = indices.shift();
+      var row = rows[idx];
+
+      var st = storeByName(row.store);
+      if (!st) {
+        row.status = 'error';
+        row.error = '未配置该门店';
+        logEl.textContent += 'ERR ' + row.patient + ' 未配置门店\n';
+        done++;
+        bar.style.width = Math.round((done / total) * 100) + '%';
+        return persistRows().then(function () { renderTable(); return step(); });
+      }
+      if (!st.auditIds.length && !st.dispenseIds.length && !st.issueIds.length) {
+        row.status = 'error';
+        row.error = '门店未勾选任何审核人';
+        logEl.textContent += 'ERR ' + row.patient + ' 岗位为空\n';
+        done++;
+        bar.style.width = Math.round((done / total) * 100) + '%';
+        return persistRows().then(function () { renderTable(); return step(); });
+      }
+
+      row.status = 'processing';
+      row.error = undefined;
+      row.blob = undefined;
+      renderTable();
+
+      return composeRowImage(row.imageUrl, st).then(function (blob) {
+        row.status = 'done';
+        row.blob = blob;
+        logEl.textContent += 'OK ' + row.patient + '\n';
+      }).catch(function (e) {
+        row.status = 'error';
+        row.error = e.message || String(e);
+        logEl.textContent += 'ERR ' + row.patient + ': ' + row.error + '\n';
+      }).then(function () {
+        done++;
+        bar.style.width = Math.round((done / total) * 100) + '%';
+        return persistRows();
+      }).then(function () {
+        renderTable();
+        return step();
+      });
+    }
+
+    step();
+  };
+
+  document.getElementById('btnDownload').onclick = function () {
+    var doneRows = rows.filter(function (r) { return r.status === 'done' && r.blob; });
+    if (!doneRows.length) { alert('没有可下载图片'); return; }
+
+    var groups = new Map();
+    doneRows.forEach(function (r) {
+      var key = r.store + '\0' + r.dateKey;
+      if (!groups.has(key)) {
+        groups.set(key, { store: r.store, dateDisplay: r.dateDisplay, items: [] });
+      }
+      groups.get(key).items.push(r);
+    });
+
+    var zipCount = 0;
+    function sanitizeFileName(name) {
+      var s = String(name || '未命名').replace(/[\\/:*?"<>|]/g, '_').trim();
+      return s || '未命名';
+    }
+
+    var iter = groups.values();
+    function nextZip() {
+      var it = iter.next();
+      if (it.done) {
+        alert('已触发 ' + zipCount + ' 个 ZIP 下载');
+        return;
+      }
+      var g = it.value;
+      var folderName = sanitizeFileName(g.store) + g.dateDisplay;
+      var zip = new JSZip();
+      var folder = zip.folder(folderName);
+      var used = {};
+      g.items.forEach(function (r) {
+        var base = sanitizeFileName(r.patient);
+        used[base] = (used[base] || 0) + 1;
+        var fname = used[base] === 1 ? base + '.png' : base + '_' + used[base] + '.png';
+        folder.file(fname, r.blob);
+      });
+      zip.generateAsync({ type: 'blob' }).then(function (blob) {
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = folderName + '.zip';
+        a.click();
+        URL.revokeObjectURL(a.href);
+        zipCount++;
+        setTimeout(nextZip, 280);
+      });
+    }
+    nextZip();
+  };
+
+  loadPersisted()
+    .then(function () {
+      renderPoolTable();
+      renderStoreTable();
+      buildLayoutForm();
+      renderTable();
+      return registerRxFontsWithFontFaceAPI();
+    })
+    .then(function () {
+      return ensureBundledFontsLoaded();
+    })
+    .then(function () {
+      updateFontStatus();
+      return loadTemplateImage();
+    })
+    .then(function () {
+      runPreview();
+    })
+    .catch(function () {
+      updateFontStatus();
+      runPreview();
+    });
+
+  });
+})();
+  </script>
+</body>
+</html>
