@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-app-version="12.0.0">
+<html lang="zh-CN" data-app-version="12.0.1">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -8,7 +8,7 @@
   <meta name="referrer" content="no-referrer">
   <script src="./vendor/xlsx.full.min.js"></script>
   <script src="./vendor/jszip.min.js"></script>
-  <script src="./files.js?v=12.0.0"></script>
+  <script src="./files.js?v=12.0.1"></script>
   <!-- 手写字体：同目录 ziti1.ttf～ziti5.ttf（脚本写入 @font-face，发版改 data-app-version 可刷缓存） -->
   <style id="bundledFontFaces"></style>
   <script>
@@ -16,7 +16,7 @@
     (function () {
       var proto = typeof location !== 'undefined' ? location.protocol : '';
       var q = (proto === 'http:' || proto === 'https:')
-        ? ('?v=' + encodeURIComponent(document.documentElement.getAttribute('data-app-version') || '12.0.0'))
+        ? ('?v=' + encodeURIComponent(document.documentElement.getAttribute('data-app-version') || '12.0.1'))
         : '';
       var css = '';
       for (var i = 1; i <= 5; i++) {
@@ -482,7 +482,7 @@
   <script>
 (function () {
   (function syncVersionUi() {
-    var ver = document.documentElement.getAttribute('data-app-version') || '12.0.0';
+    var ver = document.documentElement.getAttribute('data-app-version') || '12.0.1';
     var badge = document.getElementById('appVersionBadge');
     if (badge) badge.textContent = 'V' + ver;
     document.title = '处方笺签名小工具 · V' + ver;
@@ -504,7 +504,7 @@
    * http(s) 下可带版本号便于刷新缓存。
    */
   function buildTemplateSrcList() {
-    var v = encodeURIComponent(window.APP_ASSET_VERSION || '12.0.0');
+    var v = encodeURIComponent(window.APP_ASSET_VERSION || '12.0.1');
     var isHttp = typeof location !== 'undefined' && (location.protocol === 'http:' || location.protocol === 'https:');
     return TEMPLATE_BASES.map(function (f) {
       return isHttp ? (f + '?v=' + v) : f;
@@ -673,22 +673,19 @@
     return 'RxHand' + fontId;
   }
 
-  /**
-   * Canvas 在字体尚未完成加载时会直接用回退字体绘制；对五种 RxHand 预加载多档字号（字体名加引号与 @font-face 一致）。
-   */
-  function ensureBundledFontsLoaded() {
-    if (!document.fonts || !document.fonts.load) return Promise.resolve();
-    var jobs = [];
-    var sizes = [14, 16, 18, 20, 24, 28, 32, 40, 56, 72, 100, 140, 200];
-    for (var i = 1; i <= 5; i++) {
-      var famQuoted = '"' + fontFamily(i) + '"';
-      for (var si = 0; si < sizes.length; si++) {
-        jobs.push(document.fonts.load(sizes[si] + 'px ' + famQuoted).catch(function () { return []; }));
-      }
+  const fonts = new Map();
+  function requestFont(id) {
+    if (!fonts.has(id)) {
+      fonts.set(id, 'loading');
+      document.fonts.load('20px "' + fontFamily(id) + '"').then(list => {
+        fonts.set(id, list.length ? 'ready' : 'failed');
+      }, () => fonts.set(id, 'failed')).then(() => {
+        if (!busy && roles.some(([key]) => poolEntry(current?.people?.[key])?.fontId === id)) {
+          schedulePreview();
+        }
+      });
     }
-    return Promise.all(jobs)
-      .then(function () { return document.fonts.ready; })
-      .catch(function () {});
+    return fonts.get(id);
   }
 
   function poolEntry(id) {
@@ -874,7 +871,7 @@
     const ctx = preview.getContext('2d');
     ctx.drawImage(base, 0, 0);
     preview.hidden = false;
-    let count = 0, clipped = false;
+    let count = 0, clipped = false, fontIssue = '';
     for (const [key, label] of roles) {
       const person = poolEntry(current?.people?.[key]);
       const {size,x,y} = layout[key];
@@ -883,7 +880,13 @@
       ctx.textBaseline = 'middle';
       ctx.textAlign = 'center';
       ctx.font = fontSize + 'px "' + fontFamily(person?.fontId || 1) + '", sans-serif';
+      if (!person) ctx.font = fontSize + 'px sans-serif';
       if (person) {
+        const fontState = requestFont(person.fontId);
+        if (fontState !== 'ready') {
+          fontIssue = fontState === 'failed' ? '字体加载失败，请刷新页面后重试' : '正在加载所选字体，请稍候…';
+          continue;
+        }
         count++;
         const half = ctx.measureText(person.name).width/2;
         clipped ||= px < half || px + half > w || py < fontSize/2 || py + fontSize/2 > h;
@@ -897,7 +900,7 @@
     if (!current) return;
     const invalid = $('layoutForm').querySelector('input:invalid');
     const issue = !storeByName(current.store) ? '请先在第 2 步配置这家门店' :
-      invalid ? '请检查字号和坐标范围' : clipped ? '姓名超出页面，请调整位置' :
+      fontIssue ? fontIssue : invalid ? '请检查字号和坐标范围' : clipped ? '姓名超出页面，请调整位置' :
       !count ? '请选择本条处方的实际经办人' : '';
     message(issue || (current.pages ? '已生成过副本。修改后请重新确认，才会替换下载内容。' : '请核对原件与姓名位置，确认后生成副本。'), !!(clipped || invalid));
     $('verified').disabled = !!issue;
@@ -1365,7 +1368,6 @@
       setLayout(rows[0]?.platform || '美团');
       renderTable();
       runPreview();
-      ensureBundledFontsLoaded().then(() => { if (!busy) schedulePreview(); });
     });
 
   })();
