@@ -82,10 +82,33 @@ window.RxFiles = (() => {
       return await res.blob();
     } catch (err) {
       if (err.name === 'AbortError') throw Error('下载超时，请重试');
-      if (err instanceof TypeError) throw Error('跨域或网络限制，请打开原件后选择本地文件');
+      if (err instanceof TypeError) {
+        const blocked = Error('跨域或网络限制，请打开原件后选择本地文件');
+        blocked.displayOnly = true;
+        throw blocked;
+      }
       throw err;
     } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
   }
+  // Display only. Never read pixels or use a proxy for an opaque image.
+  async function displayImage(row, signal) {
+    const url = parse(row.imageUrl);
+    if (!url || row.local || expired(row) || signal.aborted) return null;
+    const img = new Image();
+    img.referrerPolicy = 'no-referrer';
+    img.alt = '处方原图';
+    const cancel = () => img.removeAttribute('src');
+    signal.addEventListener('abort', cancel, {once:true});
+    try {
+      img.src = url.href;
+      await timed(img.decode(), 12000, '原图加载超时', cancel);
+      const {naturalWidth:w, naturalHeight:h} = img;
+      if (signal.aborted || !w || !h || w*h > 24000000 || Math.max(w,h) > 12000) return null;
+      return img;
+    } catch { return null; }
+    finally { signal.removeEventListener('abort', cancel); }
+  }
+
   function canvas(width, height) {
     if (!width || !height || width * height > 24000000 || Math.max(width, height) > 12000)
       throw Error('页面尺寸异常，请缩小后重新导入');
@@ -153,5 +176,5 @@ window.RxFiles = (() => {
       }
     };
   }
-  return { parse, platform, expired, read, open, warm };
+  return { parse, platform, expired, read, open, warm, displayImage };
 })();
