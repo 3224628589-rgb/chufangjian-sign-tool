@@ -24,13 +24,55 @@ window.RxFiles = (() => {
     const time = Number(parse(row.imageUrl)?.searchParams.get('Expires'));
     return (time > 0 && time * 1000 <= Date.now()) || /已过期/.test(row.linkState || '');
   }
-  async function read(row) {
+  // A fetch timeout does not bound dynamic imports, worker startup or page rendering.
+  function timed(promise, ms, reason, onTimeout) {
+    let timer;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        reject(Error(reason));
+        onTimeout?.();
+      }, ms);
+    });
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+  }
+
+  let engine;
+  let attempt = 0;
+  async function startEngine() {
+    const suffix = '?v=5.4.624' + (attempt++ ? '&retry=' + attempt : '');
+    const workerPath = pdfRoot + 'pdf.worker.js' + suffix;
+    const lib = await timed(import(pdfRoot + 'pdf.js' + suffix), 12000, 'PDF 组件下载超时');
+    lib.GlobalWorkerOptions.workerSrc = workerPath;
+    let worker = new lib.PDFWorker();
+    try {
+      await timed(worker.promise, 5500, 'PDF 组件启动超时');
+    } catch {
+      // Embedded browsers sometimes never complete the worker handshake.
+      worker.destroy();
+      await timed(import(workerPath + '&inline=1'), 10000, '兼容模式加载超时');
+      worker = new lib.PDFWorker();
+      await timed(worker.promise, 3000, '兼容模式启动超时');
+    }
+    return {lib, worker};
+  }
+  function prepare() {
+    if (!engine) engine = startEngine().catch(err => {
+      engine = null;
+      throw Error(err.message?.includes('超时') ? err.message : '无法启动 PDF 组件，请重试或用新版 Chrome、Edge 打开');
+    });
+    return engine;
+  }
+  function warm() { prepare().catch(() => {}); }
+
+  async function read(row, signal) {
     if (row.local) return row.local;
     if (expired(row)) throw Error('链接已过期，请重新取图或选择本地文件');
     const url = parse(row.imageUrl);
     if (!url) throw Error('缺少有效链接，请选择本地文件');
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 25000);
+    const abort = () => controller.abort();
+    signal?.addEventListener('abort', abort, {once:true});
+    const timer = setTimeout(abort, 15000);
     try {
       const res = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer',
         cache: 'no-store', signal: controller.signal });
@@ -42,7 +84,7 @@ window.RxFiles = (() => {
       if (err.name === 'AbortError') throw Error('下载超时，请重试');
       if (err instanceof TypeError) throw Error('跨域或网络限制，请打开原件后选择本地文件');
       throw err;
-    } finally { clearTimeout(timer); }
+    } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
   }
   function canvas(width, height) {
     if (!width || !height || width * height > 24000000 || Math.max(width, height) > 12000)
@@ -52,39 +94,44 @@ window.RxFiles = (() => {
     c.height = Math.ceil(height);
     return c;
   }
-  async function open(blob) {
+  async function open(blob, progress = () => {}) {
     if (!blob.size || blob.size > limit) throw Error('文件为空或超过 30 MB');
     const bytes = new Uint8Array(await blob.slice(0, 1024).arrayBuffer());
     const head = String.fromCharCode(...bytes);
     if (head.includes('%PDF-')) {
-      let pdfjs;
-      try { pdfjs = await import(pdfRoot + 'pdf.min.mjs'); }
-      catch { throw Error('无法加载 PDF 组件，请用最新版 Chrome 或 Edge 打开网页版'); }
-      pdfjs.GlobalWorkerOptions.workerSrc = pdfRoot + 'pdf.worker.min.mjs';
-      const task = pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()),
+      progress('正在加载 PDF 预览组件…', true);
+      const {lib, worker} = await prepare();
+      progress('正在解析 PDF…', true);
+      const task = lib.getDocument({ worker, data: new Uint8Array(await blob.arrayBuffer()),
         cMapUrl: pdfRoot + 'cmaps/', cMapPacked: true, standardFontDataUrl: pdfRoot + 'standard_fonts/',
         wasmUrl: pdfRoot + 'wasm/', isEvalSupported: false, enableXfa: false, stopAtErrors: true });
       let doc;
       try {
-        doc = await task.promise;
+        doc = await timed(task.promise, 12000, 'PDF 解析超时');
         if (doc.numPages > 30) throw Error('页数超过 30，请拆分 PDF');
       } catch (err) {
-        await task.destroy();
+        task.destroy().catch(() => {});
+        if (err.message === 'PDF 解析超时') {
+          engine = null;
+          worker.destroy();
+          throw err;
+        }
         if (err.name === 'PasswordException') throw Error('PDF 有密码，请先解锁');
         if (err.message.includes('页数超过')) throw err;
         throw Error('无法读取 PDF，请检查文件是否完整');
       }
       return {
-        type: 'PDF', count: doc.numPages, close: () => doc.destroy(),
+        type: 'PDF', count: doc.numPages, close: () => doc.destroy().catch(() => {}),
         async page(n) {
-          const page = await doc.getPage(n);
+          const page = await timed(doc.getPage(n), 10000, 'PDF 页面读取超时');
           try {
             const {width, height} = page.getViewport({ scale: 1 });
             const viewport = page.getViewport({ scale: Math.min(2.5, 3600 / Math.max(width, height)) });
             const c = canvas(viewport.width, viewport.height);
-            await page.render({ canvasContext: c.getContext('2d'), viewport }).promise;
+            const render = page.render({ canvasContext: c.getContext('2d'), viewport });
+            await timed(render.promise, 15000, 'PDF 渲染超时', () => render.cancel());
             return c;
-          } catch { throw Error('PDF 第 ' + n + ' 页渲染失败，请检查原文件'); }
+          } catch (err) { if (err.message === 'PDF 渲染超时') throw err; throw Error('PDF 第 ' + n + ' 页渲染失败，请检查原文件'); }
           finally { page.cleanup(); }
         }
       };
@@ -94,8 +141,9 @@ window.RxFiles = (() => {
       throw Error('格式不支持，请选择 PDF、PNG、JPEG 或 WebP');
     if (!blob.type.startsWith('image/')) blob = blob.slice(0,blob.size,'image/' +
       (head.startsWith('\x89') ? 'png' : head.startsWith('RIFF') ? 'webp' : 'jpeg'));
+    progress('正在解码图片…');
     let image;
-    try { image = await createImageBitmap(blob); }
+    try { image = await timed(createImageBitmap(blob), 10000, "图片解码超时"); }
     catch { throw Error('图片解码失败，请重新下载原图'); }
     return { type: '图片', count: 1, close: () => image.close(),
       async page() {
@@ -105,5 +153,5 @@ window.RxFiles = (() => {
       }
     };
   }
-  return { parse, platform, expired, read, open };
+  return { parse, platform, expired, read, open, warm };
 })();

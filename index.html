@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-app-version="12.0.1">
+<html lang="zh-CN" data-app-version="12.0.2">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -8,7 +8,7 @@
   <meta name="referrer" content="no-referrer">
   <script src="./vendor/xlsx.full.min.js"></script>
   <script src="./vendor/jszip.min.js"></script>
-  <script src="./files.js?v=12.0.1"></script>
+  <script src="./files.js?v=12.0.2"></script>
   <!-- 手写字体：同目录 ziti1.ttf～ziti5.ttf（脚本写入 @font-face，发版改 data-app-version 可刷缓存） -->
   <style id="bundledFontFaces"></style>
   <script>
@@ -16,7 +16,7 @@
     (function () {
       var proto = typeof location !== 'undefined' ? location.protocol : '';
       var q = (proto === 'http:' || proto === 'https:')
-        ? ('?v=' + encodeURIComponent(document.documentElement.getAttribute('data-app-version') || '12.0.1'))
+        ? ('?v=' + encodeURIComponent(document.documentElement.getAttribute('data-app-version') || '12.0.2'))
         : '';
       var css = '';
       for (var i = 1; i <= 5; i++) {
@@ -276,6 +276,10 @@
     #rxRows small {display:block;color:var(--muted);margin-top:5px}
     #rxRows button {margin:2px}
     #review {scroll-margin:16px}
+    #previewTools {margin:8px 0 12px}
+    #openSource {color:var(--accent);text-decoration:none;font-size:13px}
+    #nativePdf {display:block;width:100%;height:min(72vh,710px);border:0;background:var(--bg);border-radius:8px}
+    #nativeLabel {display:block;margin-bottom:8px}
     #review select {max-width:100%}
     #review .grp select {margin:0 0 10px;width:100%}
     #review .grp input {width:76px}
@@ -390,6 +394,11 @@
         </div>
         <div id="reviewTitle"></div>
         <p id="reviewMessage" role="status"></p>
+        <div id="previewTools" class="row" hidden>
+          <a id="openSource" target="_blank" rel="noopener noreferrer">打开原件 ↗</a>
+          <button type="button" class="ghost small" id="retryPreview">重新预览</button>
+          <button type="button" class="ghost small" id="localPreview">选择本地文件</button>
+        </div>
         <div class="layout-grid">
           <div>
             <div class="layout-form" id="layoutForm"></div>
@@ -403,6 +412,10 @@
             <div class="row" id="pageBar" hidden>
               <label for="pageNo" class="muted">标注页</label><select id="pageNo"></select>
               <span class="muted">导出保留所有页面</span>
+            </div>
+            <div id="nativePanel" hidden>
+              <span id="nativeLabel" class="muted">原件预览 · 暂未添加标注</span>
+              <iframe id="nativePdf" referrerpolicy="no-referrer" title="PDF 原件"></iframe>
             </div>
             <canvas id="previewCanvas" width="840" height="980" hidden></canvas>
           </div>
@@ -482,7 +495,7 @@
   <script>
 (function () {
   (function syncVersionUi() {
-    var ver = document.documentElement.getAttribute('data-app-version') || '12.0.1';
+    var ver = document.documentElement.getAttribute('data-app-version') || '12.0.2';
     var badge = document.getElementById('appVersionBadge');
     if (badge) badge.textContent = 'V' + ver;
     document.title = '处方笺签名小工具 · V' + ver;
@@ -504,7 +517,7 @@
    * http(s) 下可带版本号便于刷新缓存。
    */
   function buildTemplateSrcList() {
-    var v = encodeURIComponent(window.APP_ASSET_VERSION || '12.0.1');
+    var v = encodeURIComponent(window.APP_ASSET_VERSION || '12.0.2');
     var isHttp = typeof location !== 'undefined' && (location.protocol === 'http:' || location.protocol === 'https:');
     return TEMPLATE_BASES.map(function (f) {
       return isHttp ? (f + '?v=' + v) : f;
@@ -851,7 +864,25 @@
     $('reviewMessage').className = error ? 'status-err' : 'muted';
   }
 
+  let pendingDownload, pdfUrl, nativeTimer;
+  function hideNative() {
+    clearTimeout(nativeTimer);
+    $('nativePanel').hidden = true;
+    $('nativePdf').removeAttribute('src');
+  }
+  function nativePreview() {
+    if (pdfUrl && !base && navigator.pdfViewerEnabled && $('nativePanel').hidden) {
+      $('nativePanel').hidden = false;
+      $('nativePdf').src = pdfUrl + '#toolbar=0&view=FitH';
+    }
+  }
   function closeReview() {
+    pendingDownload?.abort();
+    hideNative();
+    if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+    pdfUrl = null;
+    $('openSource').removeAttribute('href');
+    $('previewTools').hidden = true;
     generation++;
     rendering++;
     if (source) source.close();
@@ -940,6 +971,7 @@
     try {
       const page = await source.page(Number($('pageNo').value));
       if (token !== rendering) return;
+      hideNative();
       base = page;
       $('reviewDetails').hidden = false;
       schedulePreview();
@@ -949,6 +981,7 @@
   }
 
   function reportError(row, err) {
+    nativePreview();
     row.error = err.message || '读取失败';
     if (!row.pages) row.status = 'error';
     message(row.error, true);
@@ -965,14 +998,29 @@
     $('platformLayout').disabled = true;
     $('reviewTitle').textContent = [row.store, row.dateDisplay, row.patient, row.orderNo, row.rx, row.local?.name].filter(Boolean).join(' · ');
     $('review').scrollIntoView({block:'start'});
-    message('正在读取原件…');
+    const original = RxFiles.parse(row.imageUrl);
+    $('openSource').hidden = !original || !!row.local;
+    if (original && !row.local) $('openSource').href = original.href;
+    $('previewTools').hidden = false;
+    pendingDownload = new AbortController();
+    message(row.local ? '正在读取本地文件…' : '正在下载处方原件…');
     row.error = '';
     if (!row.pages) row.status = 'pending';
     renderTable();
     try {
-      const blob = await RxFiles.read(row);
+      const blob = await RxFiles.read(row, pendingDownload.signal);
       if (token !== generation) return;
-      const doc = await RxFiles.open(blob);
+      const doc = await RxFiles.open(blob, (status, isPdf) => {
+        if (token !== generation) return;
+        message(status);
+        if (isPdf && !pdfUrl) {
+          // Use only the downloaded PDF, never a remote iframe or third-party viewer.
+          pdfUrl = URL.createObjectURL(blob.slice(0, blob.size, 'application/pdf'));
+          $('openSource').href = pdfUrl;
+          $('openSource').hidden = false;
+          nativeTimer = setTimeout(nativePreview, 1400);
+        }
+      });
       if (token !== generation) { doc.close(); return; }
       source = doc;
       row.kind = doc.type;
@@ -1001,6 +1049,8 @@
   $('verified').onchange = redraw;
   $('pageNo').onchange = loadPage;
   $('btnNext').onclick = nextRow;
+  $('retryPreview').onclick = () => review(current);
+  $('localPreview').onclick = () => { if (current) choose(current); };
 
   function png(c) {
     return new Promise((resolve, reject) => c.toBlob(b => b ? resolve(b) : reject(Error('PNG 导出失败')), 'image/png'));
@@ -1311,6 +1361,7 @@
         actions.append(retry);
       }
     }
+    if (!current && rows.some(row => row.platform === '淘宝闪购')) RxFiles.warm();
     $('rowsSummary').textContent = rows.length ? '共 ' + rows.length + ' 条，已完成 ' + done + ' 条。' : '尚未导入数据。';
     $('btnDownload').disabled = !done;
     $('exportInfo').textContent = done ? '将导出 ' + done + ' 条，跳过未确认的 ' + (rows.length-done) + ' 条。' : '请先确认处方。';
