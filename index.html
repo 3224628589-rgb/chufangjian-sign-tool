@@ -1,33 +1,14 @@
 <!DOCTYPE html>
-<!-- 发版：只改下一行 data-app-version（如 11.0.0 → 11.0.1），CDN/字体/模板等 ?v= 与页内版本角标会随之更新 -->
-<html lang="zh-CN" data-app-version="11.0.0">
+<html lang="zh-CN" data-app-version="12.0.0">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>处方笺签名小工具</title>
-  <script>
-    window.APP_ASSET_VERSION = document.documentElement.getAttribute('data-app-version') || '11.0.0';
-    (function () {
-      var v = encodeURIComponent(window.APP_ASSET_VERSION);
-      var urls = [
-        'https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js',
-        'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'
-      ];
-      var i = 0;
-      function next() {
-        if (i >= urls.length) {
-          window.dispatchEvent(new CustomEvent('rx-sign-deps-ready'));
-          return;
-        }
-        var s = document.createElement('script');
-        s.src = urls[i++] + '?v=' + v;
-        s.onload = next;
-        s.onerror = function () { console.error('脚本加载失败:', s.src); next(); };
-        document.head.appendChild(s);
-      }
-      next();
-    })();
-  </script>
+  <link rel="icon" href="data:,">
+  <meta name="referrer" content="no-referrer">
+  <script src="./vendor/xlsx.full.min.js"></script>
+  <script src="./vendor/jszip.min.js"></script>
+  <script src="./files.js?v=12.0.0"></script>
   <!-- 手写字体：同目录 ziti1.ttf～ziti5.ttf（脚本写入 @font-face，发版改 data-app-version 可刷缓存） -->
   <style id="bundledFontFaces"></style>
   <script>
@@ -35,7 +16,7 @@
     (function () {
       var proto = typeof location !== 'undefined' ? location.protocol : '';
       var q = (proto === 'http:' || proto === 'https:')
-        ? ('?v=' + encodeURIComponent(document.documentElement.getAttribute('data-app-version') || '11.0.0'))
+        ? ('?v=' + encodeURIComponent(document.documentElement.getAttribute('data-app-version') || '12.0.0'))
         : '';
       var css = '';
       for (var i = 1; i <= 5; i++) {
@@ -286,6 +267,28 @@
     .status-ok { color: var(--success); }
     .status-err { color: var(--danger); }
     .status-pending { color: var(--muted); }
+    #rxRows {max-height:420px;overflow:auto;margin-top:12px}
+    #rxRows th {position:sticky;top:0;z-index:1}
+    #rxRows td {vertical-align:middle;overflow-wrap:anywhere}
+    #rxRows tr.active {background:rgba(77,159,255,.12)}
+    #rxRows td:nth-child(2),#rxRows td:last-child {white-space:nowrap}
+    #rxRows a {color:var(--accent);text-decoration:none}
+    #rxRows small {display:block;color:var(--muted);margin-top:5px}
+    #rxRows button {margin:2px}
+    #review {scroll-margin:16px}
+    #review select {max-width:100%}
+    #review .grp select {margin:0 0 10px;width:100%}
+    #review .grp input {width:76px}
+    #previewCanvas {height:auto;max-height:none}
+    #previewCanvas[hidden], [hidden] {display:none!important}
+    #reviewTitle,#reviewMessage {overflow-wrap:anywhere;line-height:1.7}
+    #reviewMessage {min-height:1.6em;font-size:13px}
+    #reviewDetails {padding:12px 0;border-top:1px solid var(--border)}
+    #reviewDetails label {display:flex;gap:8px;font-size:13px;margin-bottom:14px}
+    #reviewTitle {font-size:14px;font-weight:600}
+    .layout-grid>* {min-width:0}
+    #rxRows .status-err {max-width:210px}
+    #review .inline label {font-size:13px;color:var(--muted)}
   </style>
 </head>
 <body>
@@ -296,7 +299,7 @@
           <h1>处方笺签名小工具</h1>
           <span id="appVersionBadge" class="app-version-badge" title="当前页面版本（发版后若未变请强制刷新浏览器缓存）"></span>
         </div>
-        <p>配置审核人池与门店 → 导入 Excel → 调整签名位置并预览 → 合成与下载。数据保存在本机浏览器。</p>
+        <p>导入处方，核对经办人后生成标注副本。文件在当前浏览器处理。</p>
       </div>
       <button type="button" class="ghost" id="btnGuide" aria-haspopup="dialog">使用指南</button>
     </div>
@@ -349,7 +352,7 @@
         <span class="tier-num">3</span>
         <div>
           <div class="tier-title">导入 Excel</div>
-          <div class="tier-sub">需含：门店名称、日期、美团订单号、患者姓名、处方笺图片链接；门店名称须与上方配置一致</div>
+          <div class="tier-sub">支持 288 报表和旧版美团表格。订单号请保存为文本，避免长数字丢失精度。</div>
         </div>
       </div>
       <div class="tier-body">
@@ -357,44 +360,51 @@
           <input type="file" id="excelFile" accept=".xlsx,.xls" />
           <button type="button" class="ghost small" id="clearRows">清空导入数据</button>
         </div>
-        <div class="warn">处方图片 URL 需允许跨域（CORS），否则无法绘制。</div>
-        <p class="muted" id="rowsSummary" style="margin-top:12px;">尚未导入数据。</p>
-        <div style="overflow-x:auto;margin-top:10px;">
+        <p class="muted">点击「预览」核对原件。京东等链接若无法读取，可打开原件并下载，再在同一行选「本地文件」。</p>
+        <p class="muted" id="rowsSummary" aria-live="polite"></p>
+        <div id="rxRows">
           <table class="data">
-            <thead>
-              <tr>
-                <th>门店名称</th><th>日期</th><th>美团订单号</th><th>患者姓名</th><th>图片链接</th><th>状态</th>
-              </tr>
-            </thead>
+            <thead><tr>
+              <th>门店 / 日期</th><th>平台</th><th>平台订单号</th><th>患者姓名</th><th>原件</th><th>状态</th><th>操作</th>
+            </tr></thead>
             <tbody id="tbody"></tbody>
           </table>
         </div>
       </div>
     </div>
 
-    <!-- 第四层 -->
-    <div class="tier">
+    <div class="tier" id="review">
       <div class="tier-h">
         <span class="tier-num">4</span>
         <div>
-          <div class="tier-title">签名位置与预览</div>
-          <div class="tier-sub">坐标以模板图左上角为原点；合成时会按实际处方图与模板尺寸比例缩放</div>
+          <div class="tier-title">核对处方与经办人</div>
+          <div class="tier-sub">各平台单独记住版式。坐标按 840 × 980 的比例换算，左上角为原点。</div>
         </div>
       </div>
       <div class="tier-body">
-        <div class="row" style="margin-bottom:14px;">
-          <button type="button" class="ghost small" id="btnLayoutReset">恢复默认参数</button>
+        <div class="row">
+          <label for="platformLayout" class="muted">平台版式</label>
+          <select id="platformLayout"><option>美团</option><option>淘宝闪购</option><option>京东</option><option>下单屏</option><option>其他</option></select>
+          <button type="button" class="ghost small" id="btnLayoutReset">重置当前版式</button>
+          <button type="button" class="ghost small" id="btnNext">下一条待核对</button>
         </div>
+        <div id="reviewTitle"></div>
+        <p id="reviewMessage" role="status"></p>
         <div class="layout-grid">
-          <div class="layout-form" id="layoutForm"></div>
           <div>
-            <div class="row" style="margin-bottom:8px;">
-              <label class="muted">预览门店</label>
-              <select id="previewStoreSelect" style="min-width:220px;"></select>
+            <div class="layout-form" id="layoutForm"></div>
+            <div id="reviewDetails" hidden>
+              <label><input type="checkbox" id="verified">我已核对本条处方、实际经办人及标注位置</label>
+              <button type="button" id="confirmRow" disabled>确认并合成此条</button>
+              <p class="muted">仅在所选页添加姓名标注。请保留原件，标注副本不能代替本人签署。</p>
             </div>
-            <p class="muted" style="margin:0 0 8px;">基于「美团处方笺模板」；各岗位从该门店已选名单中随机取一人绘制。</p>
-            <canvas id="previewCanvas" width="800" height="600"></canvas>
-            <p class="muted" style="margin-top:8px;">若岗位未勾选审核人，显示「审核 / 调剂 / 发药」占位字。</p>
+          </div>
+          <div>
+            <div class="row" id="pageBar" hidden>
+              <label for="pageNo" class="muted">标注页</label><select id="pageNo"></select>
+              <span class="muted">导出保留所有页面</span>
+            </div>
+            <canvas id="previewCanvas" width="840" height="980" hidden></canvas>
           </div>
         </div>
       </div>
@@ -405,18 +415,14 @@
       <div class="tier-h">
         <span class="tier-num">5</span>
         <div>
-          <div class="tier-title">合成与下载</div>
-          <div class="tier-sub">按门店 + 日期分包 ZIP，图片以患者姓名命名（规则同前）</div>
+          <div class="tier-title">导出标注副本</div>
+          <div class="tier-sub">按门店和日期打包已确认的 PNG。多页处方按页编号。</div>
         </div>
       </div>
       <div class="tier-body">
         <div class="row">
-          <button type="button" id="btnProcess">开始合成全部</button>
-          <button type="button" class="ghost" id="btnDownload" disabled>下载 ZIP</button>
-        </div>
-        <div class="progress-wrap" id="progressWrap">
-          <div class="bar"><div id="progressBar"></div></div>
-          <div class="log" id="processLog"></div>
+          <button type="button" id="btnDownload" disabled>下载 ZIP</button>
+          <span id="exportInfo" class="muted"></span>
         </div>
       </div>
     </div>
@@ -427,66 +433,16 @@
     <div class="modal wide">
       <div class="modal-h" id="guideTitle">使用指南</div>
       <div class="modal-b guide-body">
-        <h3>先跟你打个招呼</h3>
-        <p>你好，我是这个工具的「说明书人格」。下面我会用尽量像人说话的方式，带你从零走一遍。不用一次记完，照着步骤点就行。</p>
-
-        <h3>整体在干什么？（一图胜千言）</h3>
-        <p>你可以把它想成一条小流水线：</p>
-        <pre class="diagram">  ┌──────────────┐     ┌──────────────┐     ┌──────────────┐
-  │ ① 名单池     │ ──▶ │ ② 门店配置   │ ──▶ │ ③ 导入 Excel │
-  │ 人名 + 字体  │     │ 每家店选谁签 │     │ 处方链接进来  │
-  └──────────────┘     └──────────────┘     └──────┬───────┘
-                                                    │
-                     ┌──────────────┐     ┌─────────▼────────┐
-                     │ ⑤ 下载 ZIP   │ ◀── │ ④ 调位置 + 合成  │
-                     │ 按店、按日期 │     │ 预览对了再批量出 │
-                     └──────────────┘     └──────────────────┘</pre>
-
-        <h3>第 1 步：审核人名单池</h3>
-        <p>这里放「可能会出现在处方上的人名」。每个人选一种手写体（字体 1～5），点「加入名单池」。</p>
-        <div class="example">例如：张三选「字体 1」，李四选「字体 2」。以后在门店里勾选他们，系统就会用对应的手写体去画名字。</div>
-
-        <h3>第 2 步：门店配置</h3>
-        <p>点「新增门店」或某行的「编辑」。门店名称建议你<strong>和 Excel 里「门店名称」列完全一致</strong>（不要多空格、不要简称不一致），否则系统会对不上号。</p>
-        <p>弹窗里三类药师都可以多选名单池里的人：</p>
-        <ul>
-          <li><strong>审核药师</strong>、<strong>调剂药师</strong>、<strong>发药药师</strong>——从名单池勾选即可。</li>
-          <li>每一类里勾了多个人时，每条处方会<strong>随机抽一位</strong>来显示，用来模拟不同值班同事签字的效果。</li>
-        </ul>
-        <div class="callout">小技巧：先配好一两家试点门店，导入几条数据试跑通，再批量加店。</div>
-
-        <h3>第 3 步：Excel 里要有什么？</h3>
-        <p>表头里需要能识别这些列（名字差一点也行，工具会尽量猜）：</p>
-        <ul>
-          <li><strong>门店名称</strong>——必须和你在上一步配置的店名对得上。</li>
-          <li><strong>日期</strong>、<strong>美团订单号</strong>、<strong>患者姓名</strong>——用于展示和打包命名。</li>
-          <li><strong>处方笺图片链接</strong>——每条一个可访问的图片地址。</li>
-        </ul>
-        <div class="example">想象表格里有一行：门店是「幸福路店」，患者「王五」，链接是一串以 http 开头的图片 URL——导入后就会出现在下面的列表里。</div>
-
-        <h3>第 4 步：签名位置与预览</h3>
-        <p>左边填三类药师的<strong>字号</strong>和<strong>坐标（X、Y）</strong>，原点在模板图左上角。右边预览会尽量接近最终效果。</p>
-        <p>右上角「预览门店」可以切换看不同门店的随机签字效果。点「恢复默认参数」可一键回到内置推荐坐标。</p>
-        <pre class="diagram">  模板图左上角 (0,0)
-       ●────────────────────────────▶ X
-       │
-       │     …处方内容…
-       │
-       ▼ Y    审核 / 调剂 / 发药 三处签名落点由你填的坐标决定</pre>
-
-        <h3>第 5 步：合成与下载</h3>
-        <p>点「开始合成全部」，等进度走完。成功后「下载 ZIP」会亮起来。</p>
-        <p>下载规则：<strong>每个门店 × 每一天</strong>一个压缩包，包里是该天该店所有处方图，文件名用<strong>患者姓名</strong>（重名会自动加后缀）。</p>
-        <div class="example">假如你导入了 2 家店、3 天的数据，最多可能一次触发 6 个 ZIP；浏览器有时会问你是否允许多文件下载，点允许即可。</div>
-
-        <h3>常见问题（真人版吐槽）</h3>
-        <ul>
-          <li><strong>图片一直失败？</strong>多半是链接所在网站不允许浏览器跨域读取图片。换可访问的图床或让技术给图片域名开 CORS。</li>
-          <li><strong>预览空白或合成报模板错误？</strong>需要把处方<strong>模板图</strong>放在和本页面一起的文件夹里，文件名按运维同事提供的为准（一般叫「美团处方笺模板」那张）。</li>
-          <li><strong>刷新页面配置还在吗？</strong>在。数据存在本机浏览器里；换电脑或清站点数据后要重新配一遍。</li>
-        </ul>
-
-        <div class="callout">如果你卡在某一步，把「哪一步 + 界面提示原文」发给同事，比截图一堆红字更好排查。</div>
+        <h3>配置门店和岗位</h3>
+        <p>将经办人加入名单池，再按门店和岗位勾选可选人员。门店名称需与导入表一致。</p>
+        <h3>导入与预览</h3>
+        <p>导入 288 导出的 Excel，兼容「平台订单号」和「美团订单号」。若旧缓存缺少订单号，请重新导入表格。点击每行的「预览」打开原件。</p>
+        <p>链接过期时请重新取图。遇到跨域限制，可打开原件并保存到本机，在对应行选择本地 PDF、PNG、JPEG 或 WebP，核对患者与订单。</p>
+        <h3>逐条核对</h3>
+        <p>选择实际经办人，未参与的岗位留空。请按原件调整位置，各平台独立保存。多页 PDF 可选标注页，其他页不加标注。</p>
+        <p>勾选核对声明并确认合成。点击「下一条待核对」继续，最后按门店和日期下载 ZIP。</p>
+        <h3>本机数据</h3>
+        <p>浏览器保存门店、版式、导入记录和已生成副本。临时选择的本地原件刷新后需重选。共用电脑使用完请清空导入数据。</p>
       </div>
       <div class="modal-f">
         <button type="button" id="guideClose">我知道了</button>
@@ -526,7 +482,7 @@
   <script>
 (function () {
   (function syncVersionUi() {
-    var ver = document.documentElement.getAttribute('data-app-version') || '11.0.0';
+    var ver = document.documentElement.getAttribute('data-app-version') || '12.0.0';
     var badge = document.getElementById('appVersionBadge');
     if (badge) badge.textContent = 'V' + ver;
     document.title = '处方笺签名小工具 · V' + ver;
@@ -548,7 +504,7 @@
    * http(s) 下可带版本号便于刷新缓存。
    */
   function buildTemplateSrcList() {
-    var v = encodeURIComponent(window.APP_ASSET_VERSION || '11.0.0');
+    var v = encodeURIComponent(window.APP_ASSET_VERSION || '12.0.0');
     var isHttp = typeof location !== 'undefined' && (location.protocol === 'http:' || location.protocol === 'https:');
     return TEMPLATE_BASES.map(function (f) {
       return isHttp ? (f + '?v=' + v) : f;
@@ -560,11 +516,6 @@
     dispense: { size: 20, x: 411, y: 847 },
     issue: { size: 20, x: 656, y: 847 }
   };
-
-  function whenDepsReady(fn) {
-    if (typeof XLSX !== 'undefined' && typeof JSZip !== 'undefined') fn();
-    else window.addEventListener('rx-sign-deps-ready', fn, { once: true });
-  }
 
   (function bindGuideModal() {
     var back = document.getElementById('guideModalBack');
@@ -583,7 +534,7 @@
     }
   })();
 
-  whenDepsReady(function main() {
+  (function main() {
 
   var DB_NAME = 'rx-sign-tool-v3';
   var DB_VER = 1;
@@ -597,7 +548,18 @@
   var rows = [];
   var templateImage = null;
   var editingStoreId = null;
-  var previewTimer = null;
+  const $ = id => document.getElementById(id);
+  const layouts = Object.create(null);
+  const roles = [['audit','审核'], ['dispense','调剂'], ['issue','发药']];
+  let current = null, source = null, base = null, generation = 0, rendering = 0;
+  let busy = false;
+  function setLayout(name) {
+    $('platformLayout').value = name;
+    layout = layouts[name] ||= structuredClone(DEFAULT_LAYOUT);
+    buildLayoutForm();
+  }
+  function saveLayout() { return idbSet('platformLayouts', layouts); }
+
 
   function openDb() {
     return new Promise(function (resolve, reject) {
@@ -615,6 +577,7 @@
     return openDb().then(function (db) {
       return new Promise(function (resolve, reject) {
         var tx = db.transaction(STORE_KV, 'readonly');
+        tx.oncomplete = () => db.close();
         var req = tx.objectStore(STORE_KV).get(key);
         req.onsuccess = function () { resolve(req.result); };
         req.onerror = function () { reject(req.error); };
@@ -627,7 +590,7 @@
       return new Promise(function (resolve, reject) {
         var tx = db.transaction(STORE_KV, 'readwrite');
         tx.objectStore(STORE_KV).put(val, key);
-        tx.oncomplete = function () { resolve(); };
+        tx.oncomplete = function () { db.close(); resolve(); };
         tx.onerror = function () { reject(tx.error); };
       });
     });
@@ -638,7 +601,7 @@
       return new Promise(function (resolve, reject) {
         var tx = db.transaction(STORE_KV, 'readwrite');
         tx.objectStore(STORE_KV).delete(key);
-        tx.oncomplete = function () { resolve(); };
+        tx.oncomplete = function () { db.close(); resolve(); };
         tx.onerror = function () { reject(tx.error); };
       });
     });
@@ -648,28 +611,26 @@
     return Promise.all([
       idbSet('auditorPool', auditorPool),
       idbSet('stores', stores),
-      idbSet('layout', layout),
-      persistRows()
+      saveLayout()
     ]);
   }
 
   function persistRows() {
-    var slim = rows.map(function (r) {
-      var o = {};
-      for (var k in r) if (k !== 'blob') o[k] = r[k];
-      return o;
-    });
-    return idbSet('rows', slim).then(function () {
-      return Promise.all(rows.map(function (row) {
-        var k = 'blob:' + row.id;
-        if (row.status === 'done' && row.blob) {
-          return row.blob.arrayBuffer().then(function (ab) { return idbSet(k, ab); });
-        }
-        return idbDelete(k);
-      }));
-    });
+    return idbSet('rows', rows.map(({local, blob, pages, ...data}) => data));
   }
-
+  async function replaceRows(next) {
+    closeReview();
+    const previous = rows;
+    rows = next;
+    await persistRows();
+    const db = await openDb();
+    const tx = db.transaction(STORE_KV,'readwrite');
+    previous.forEach(r => tx.objectStore(STORE_KV).delete('blob:' + r.id));
+    db.close();
+    renderTable();
+    setLayout(rows[0]?.platform || '美团');
+    runPreview();
+  }
   function loadPersisted() {
     return idbGet('auditorPool').then(function (p) {
       if (Array.isArray(p)) auditorPool = p;
@@ -679,16 +640,27 @@
       return idbGet('layout');
     }).then(function (l) {
       if (l && typeof l === 'object') layout = Object.assign(JSON.parse(JSON.stringify(DEFAULT_LAYOUT)), l);
+      layouts['美团'] = layout;
+      return idbGet('platformLayouts');
+    }).then(function (saved) {
+      if (saved) Object.assign(layouts, saved);
       return idbGet('rows');
     }).then(function (r) {
       if (!Array.isArray(r)) return;
       rows = r;
-      return Promise.all(rows.map(function (row) {
-        if (row.status !== 'done') return;
-        return idbGet('blob:' + row.id).then(function (ab) {
-          if (ab instanceof ArrayBuffer) row.blob = new Blob([ab], { type: 'image/png' });
-          else { row.status = 'pending'; row.error = undefined; }
-        });
+      return Promise.all(rows.map(async row => {
+        row.platform = RxFiles.platform(row.platform || '', row.imageUrl);
+        if (row.status === 'done') {
+          const saved = await idbGet('blob:' + row.id);
+          if (Array.isArray(saved) && saved.length) { row.pages = saved; return; }
+          if (saved instanceof ArrayBuffer) {
+            row.pages = [new Blob([saved], {type:'image/png'})];
+            row.legacy = true;
+            return;
+          }
+        }
+        row.status = 'pending';
+        row.error = '';
       }));
     }).catch(function (e) { console.warn(e); });
   }
@@ -699,69 +671,6 @@
 
   function fontFamily(fontId) {
     return 'RxHand' + fontId;
-  }
-
-  /** http(s) 带版本 query；file:// 不带，避免本地路径含 ? 找不到文件 */
-  function fontAssetQuery() {
-    if (typeof location === 'undefined') return '?v=1';
-    if (location.protocol === 'file:') return '';
-    return '?v=' + encodeURIComponent(document.documentElement.getAttribute('data-app-version') || '11.0.0');
-  }
-
-  /**
-   * 用 FontFace API 再注册一遍，确保进入 document.fonts，Canvas 能命中（部分环境仅靠 @font-face 不稳定）。
-   */
-  function registerRxFontsWithFontFaceAPI() {
-    if (typeof FontFace === 'undefined') return Promise.resolve();
-    var q = fontAssetQuery();
-    var jobs = [];
-    for (var i = 1; i <= 5; i++) {
-      (function (idx) {
-        var fam = 'RxHand' + idx;
-        var primary = 'ziti' + idx + '.ttf' + q;
-        var ff = new FontFace(fam, 'url("' + primary + '")');
-        jobs.push(
-          ff.load()
-            .then(function (loaded) {
-              document.fonts.add(loaded);
-            })
-            .catch(function () {
-              var alt = '字体' + idx + '/font.ttf' + q;
-              var ff2 = new FontFace(fam, 'url("' + alt + '")');
-              return ff2.load().then(function (l2) {
-                document.fonts.add(l2);
-              });
-            })
-            .catch(function (e) {
-              console.warn('RxHand' + idx + ' 加载失败', e);
-            })
-        );
-      })(i);
-    }
-    return Promise.all(jobs).then(function () {
-      if (document.fonts && document.fonts.ready) return document.fonts.ready;
-    });
-  }
-
-  function updateFontStatus() {
-    var el = document.getElementById('fontStatus');
-    if (!el) return;
-    if (!document.fonts || !document.fonts.check) {
-      el.textContent = '当前浏览器无法检测 @font-face（请换 Chrome / Edge 新版）';
-      el.style.color = '#f07178';
-      return;
-    }
-    var bad = [];
-    for (var i = 1; i <= 5; i++) {
-      if (!document.fonts.check('24px "' + fontFamily(i) + '"')) bad.push('ziti' + i + '.ttf');
-    }
-    if (bad.length === 0) {
-      el.textContent = '手写字体已就绪：ziti1～ziti5 均已加载，Canvas 将使用自定义字体（5/5）';
-      el.style.color = '#3ee8a8';
-    } else {
-      el.textContent = '未加载：' + bad.join('、') + '。请与 index.html 同目录放置，或用 npx serve / GitHub Pages 以 http 访问。';
-      el.style.color = '#f07178';
-    }
   }
 
   /**
@@ -785,11 +694,6 @@
   function poolEntry(id) {
     for (var i = 0; i < auditorPool.length; i++) if (auditorPool[i].id === id) return auditorPool[i];
     return null;
-  }
-
-  function randomPick(ids) {
-    if (!ids || !ids.length) return null;
-    return ids[Math.floor(Math.random() * ids.length)];
   }
 
   function storeByName(name) {
@@ -851,71 +755,68 @@
         persistAll().then(function () { renderStoreTable(); schedulePreview(); });
       };
     });
-    fillPreviewStoreSelect();
-  }
-
-  function fillPreviewStoreSelect() {
-    var sel = document.getElementById('previewStoreSelect');
-    var prev = sel.value;
-    sel.innerHTML = '';
-    if (!stores.length) {
-      var ph = document.createElement('option');
-      ph.value = '';
-      ph.textContent = '（请先添加门店）';
-      sel.appendChild(ph);
-    } else {
-      stores.forEach(function (s) {
-        var o = document.createElement('option');
-        o.value = s.id;
-        o.textContent = s.name || '(未命名)';
-        sel.appendChild(o);
-      });
-    }
-    if (prev && stores.some(function (s) { return s.id === prev; })) sel.value = prev;
-    else if (sel.options.length) sel.selectedIndex = 0;
-    if (!sel._rxPreviewBound) {
-      sel._rxPreviewBound = true;
-      sel.addEventListener('change', function () { schedulePreview(); });
+    if (current) {
+      current.people = {};
+      buildLayoutForm();
+      schedulePreview();
     }
   }
 
   function buildLayoutForm() {
-    var el = document.getElementById('layoutForm');
-    var roles = [
-      { key: 'audit', label: '审核药师' },
-      { key: 'dispense', label: '调剂药师' },
-      { key: 'issue', label: '发药药师' }
-    ];
-    el.innerHTML = '';
-    roles.forEach(function (r) {
-      var L = layout[r.key];
-      var div = document.createElement('div');
-      div.className = 'grp';
-      div.innerHTML =
-        '<h4>' + r.label + '</h4>' +
-        '<div class="inline">' +
-        '<span class="mini">字号</span><input type="number" min="8" max="200" step="1" data-role="' + r.key + '" data-field="size" value="' + L.size + '" />' +
-        '<span class="mini">X</span><input type="number" min="0" max="9999" step="1" data-role="' + r.key + '" data-field="x" value="' + L.x + '" />' +
-        '<span class="mini">Y</span><input type="number" min="0" max="9999" step="1" data-role="' + r.key + '" data-field="y" value="' + L.y + '" />' +
-        '</div>';
-      el.appendChild(div);
-    });
-    el.querySelectorAll('input[data-role]').forEach(function (inp) {
-      inp.addEventListener('input', function () {
-        var role = inp.getAttribute('data-role');
-        var field = inp.getAttribute('data-field');
-        var v = parseInt(inp.value, 10);
-        if (!isNaN(v)) layout[role][field] = v;
-        persistAll();
-        schedulePreview();
-      });
-    });
+    const form = $('layoutForm');
+    const store = current && storeByName(current.store);
+    form.replaceChildren();
+    for (const [key, label] of roles) {
+      const group = document.createElement('div');
+      group.className = 'grp';
+      group.innerHTML = '<h4>' + label + '药师</h4>';
+      if (current) {
+        const people = document.createElement('select');
+        people.id = 'person-' + key;
+        people.setAttribute('aria-label',label + '药师');
+        const ids = store?.[key + 'Ids'] || [];
+        people.add(new Option(ids.length ? '请选择实际经办人（可留空）' : '未配置该岗位', ''));
+        for (const id of ids) {
+          const entry = poolEntry(id);
+          if (entry) people.add(new Option(entry.name, id));
+        }
+        people.value = current.people?.[key] || '';
+        people.onchange = () => {
+          current.people[key] = people.value;
+          schedulePreview();
+        };
+        group.append(people);
+      }
+      const fields = document.createElement('div');
+      fields.className = 'inline';
+      for (const [field, text, min, max] of [['size','字号',8,200],['x','X',0,840],['y','Y',0,980]]) {
+        const lab = document.createElement('label');
+        lab.textContent = text + ' ';
+        const input = document.createElement('input');
+        Object.assign(input, {type:'number', min, max, value:layout[key][field]});
+        input.dataset.role = key;
+        input.dataset.field = field;
+        input.oninput = () => {
+          if (input.value !== '' && input.validity.valid) {
+            layout[key][field] = input.valueAsNumber;
+            saveLayout();
+          }
+          schedulePreview();
+        };
+        input.required = true;
+        lab.append(input);
+        fields.append(lab);
+      }
+      group.append(fields);
+      form.append(group);
+    }
   }
 
   function resetLayoutDefaults() {
-    layout = JSON.parse(JSON.stringify(DEFAULT_LAYOUT));
-    buildLayoutForm();
-    persistAll();
+    const name = $('platformLayout').value;
+    delete layouts[name];
+    setLayout(name);
+    saveLayout();
     schedulePreview();
   }
 
@@ -948,107 +849,189 @@
     });
   }
 
-  function scaleForImage(actualW, actualH, templateW, templateH) {
-    var sx = actualW / templateW;
-    var sy = actualH / templateH;
-    return { sx: sx, sy: sy, sFont: Math.min(sx, sy) };
+  function message(text, error = false) {
+    $('reviewMessage').textContent = text;
+    $('reviewMessage').className = error ? 'status-err' : 'muted';
   }
 
-  function drawSignaturesOnCanvas(ctx, W, H, templateW, templateH, store, usePlaceholder) {
-    var sc = scaleForImage(W, H, templateW, templateH);
+  function closeReview() {
+    generation++;
+    rendering++;
+    if (source) source.close();
+    current = source = base = null;
+    $('pageBar').hidden = $('reviewDetails').hidden = $('previewCanvas').hidden = true;
+    $('previewCanvas').width = 840;
+    $('reviewTitle').textContent = '';
+    $('platformLayout').disabled = false;
+    message('');
+  }
 
-    function drawRole(roleKey, placeholder) {
-      var L = layout[roleKey];
-      var pid = null;
-      if (store) pid = randomPick(store[roleKey === 'audit' ? 'auditIds' : roleKey === 'dispense' ? 'dispenseIds' : 'issueIds']);
-      var entry = pid ? poolEntry(pid) : null;
-      var text = entry ? entry.name : (usePlaceholder ? placeholder : '');
-      if (!text) return;
-      var fontId = entry ? entry.fontId : 1;
-      var x = L.x * sc.sx;
-      var y = L.y * sc.sy;
-      var size = L.size * sc.sFont;
-      ctx.save();
-      /* 字体名加引号，与 @font-face 中 RxHand1 等一致，避免被解析错误 */
-      ctx.font = size + 'px "' + fontFamily(fontId) + '", serif';
-      ctx.fillStyle = '#1a1a1a';
-      ctx.textAlign = 'center';
+  function redraw() {
+    const preview = $('previewCanvas');
+    if (!base) { preview.hidden = true; return; }
+    const w = preview.width = base.width || base.naturalWidth;
+    const h = preview.height = base.height || base.naturalHeight;
+    const ctx = preview.getContext('2d');
+    ctx.drawImage(base, 0, 0);
+    preview.hidden = false;
+    let count = 0, clipped = false;
+    for (const [key, label] of roles) {
+      const person = poolEntry(current?.people?.[key]);
+      const {size,x,y} = layout[key];
+      const px = x * w/840, py = y * h/980;
+      const fontSize = size * Math.min(w/840,h/980);
       ctx.textBaseline = 'middle';
-      ctx.fillText(text, x, y);
-      ctx.restore();
+      ctx.textAlign = 'center';
+      ctx.font = fontSize + 'px "' + fontFamily(person?.fontId || 1) + '", sans-serif';
+      if (person) {
+        count++;
+        const half = ctx.measureText(person.name).width/2;
+        clipped ||= px < half || px + half > w || py < fontSize/2 || py + fontSize/2 > h;
+        ctx.fillStyle = '#1a1a1a';
+        ctx.fillText(person.name, px, py);
+      } else if (!current) {
+        ctx.fillStyle = '#2475cc';
+        ctx.fillText(label, px, py);
+      }
     }
-
-    drawRole('audit', '审核');
-    drawRole('dispense', '调剂');
-    drawRole('issue', '发药');
+    if (!current) return;
+    const invalid = $('layoutForm').querySelector('input:invalid');
+    const issue = !storeByName(current.store) ? '请先在第 2 步配置这家门店' :
+      invalid ? '请检查字号和坐标范围' : clipped ? '姓名超出页面，请调整位置' :
+      !count ? '请选择本条处方的实际经办人' : '';
+    message(issue || (current.pages ? '已生成过副本。修改后请重新确认，才会替换下载内容。' : '请核对原件与姓名位置，确认后生成副本。'), !!(clipped || invalid));
+    $('verified').disabled = !!issue;
+    $('confirmRow').disabled = busy || !!issue || !$('verified').checked;
   }
 
   function schedulePreview() {
-    if (previewTimer) clearTimeout(previewTimer);
-    previewTimer = setTimeout(runPreview, 160);
+    $('verified').checked = false;
+    $('confirmRow').disabled = true;
+    redraw();
   }
 
-  function runPreview() {
-    var canvas = document.getElementById('previewCanvas');
-    var ctx = canvas.getContext('2d');
-    loadTemplateImage().then(function (img) {
-      var tw = img.naturalWidth;
-      var th = img.naturalHeight;
-      var maxW = 560;
-      var scale = Math.min(1, maxW / tw);
-      var cw = Math.round(tw * scale);
-      var ch = Math.round(th * scale);
-      canvas.width = cw;
-      canvas.height = ch;
-      ctx.drawImage(img, 0, 0, cw, ch);
-      var sid = document.getElementById('previewStoreSelect').value;
-      var store = stores.find(function (s) { return s.id === sid; }) || stores[0] || null;
-      return ensureBundledFontsLoaded().then(function () {
-        drawSignaturesOnCanvas(ctx, cw, ch, tw, th, store, true);
-      });
-    }).catch(function () {
-      canvas.width = 400;
-      canvas.height = 120;
-      ctx.fillStyle = '#2a3548';
-      ctx.fillRect(0, 0, 400, 120);
-      ctx.fillStyle = '#8b98ad';
-      ctx.font = '14px sans-serif';
-      ctx.fillText('未加载模板。请把模板图与 index.html 放同目录并命名为', 10, 40);
-      ctx.fillText('美团处方笺模板.png；若用「文件」本地打开，勿改文件名；', 10, 58);
-      ctx.fillText('或用 VS Code Live Server / npx serve 通过 http 访问。', 10, 76);
-    });
+  async function runPreview() {
+    if (current) { schedulePreview(); return; }
+    const token = ++generation;
+    base = null;
+    redraw();
+    if ($('platformLayout').value !== '美团') {
+      message('请在第 3 步预览该平台的处方，以原件调整位置。');
+      return;
+    }
+    try {
+      const image = await loadTemplateImage();
+      if (token !== generation) return;
+      base = image;
+      message('美团模板示意。选择处方后可核对实际版式。');
+      schedulePreview();
+    } catch { if (token === generation) message('请在第 3 步预览实际处方。'); }
   }
 
-  function composeRowImage(imageUrl, store) {
-    return loadTemplateImage()
-      .then(function () {
-        return ensureBundledFontsLoaded();
-      })
-      .then(function () {
-        return new Promise(function (resolve, reject) {
-          var base = new Image();
-          base.crossOrigin = 'anonymous';
-          base.onload = function () {
-            var W = base.naturalWidth;
-            var H = base.naturalHeight;
-            var tw = templateImage.naturalWidth;
-            var th = templateImage.naturalHeight;
-            var canvas = document.createElement('canvas');
-            canvas.width = W;
-            canvas.height = H;
-            var ctx = canvas.getContext('2d');
-            ctx.drawImage(base, 0, 0);
-            drawSignaturesOnCanvas(ctx, W, H, tw, th, store, false);
-            canvas.toBlob(function (blob) {
-              if (!blob) reject(new Error('导出失败'));
-              else resolve(blob);
-            }, 'image/png');
-          };
-          base.onerror = function () { reject(new Error('处方图加载失败')); };
-          base.src = imageUrl;
-        });
-      });
+  async function loadPage() {
+    const token = ++rendering;
+    base = null;
+    $('reviewDetails').hidden = true;
+    schedulePreview();
+    message('正在渲染页面…');
+    try {
+      const page = await source.page(Number($('pageNo').value));
+      if (token !== rendering) return;
+      base = page;
+      $('reviewDetails').hidden = false;
+      schedulePreview();
+    } catch (err) {
+      if (token === rendering) reportError(current, err);
+    }
   }
+
+  function reportError(row, err) {
+    row.error = err.message || '读取失败';
+    if (!row.pages) row.status = 'error';
+    message(row.error, true);
+    renderTable();
+  }
+
+  async function review(row) {
+    if (!row || busy) return;
+    closeReview();
+    current = row;
+    const token = generation;
+    row.people ||= {};
+    setLayout(row.platform);
+    $('platformLayout').disabled = true;
+    $('reviewTitle').textContent = [row.store, row.dateDisplay, row.patient, row.orderNo, row.rx, row.local?.name].filter(Boolean).join(' · ');
+    $('review').scrollIntoView({block:'start'});
+    message('正在读取原件…');
+    row.error = '';
+    if (!row.pages) row.status = 'pending';
+    renderTable();
+    try {
+      const blob = await RxFiles.read(row);
+      if (token !== generation) return;
+      const doc = await RxFiles.open(blob);
+      if (token !== generation) { doc.close(); return; }
+      source = doc;
+      row.kind = doc.type;
+      $('pageNo').replaceChildren();
+      for (let n = 1; n <= doc.count; n++) $('pageNo').add(new Option('第 ' + n + ' / ' + doc.count + ' 页', n));
+      if (row.markPage <= doc.count) $('pageNo').value = row.markPage;
+      $('pageBar').hidden = doc.count === 1;
+      renderTable();
+      await loadPage();
+    } catch (err) {
+      if (token === generation) reportError(row, err);
+    }
+  }
+  function nextRow() {
+    const i = rows.indexOf(current);
+    const next = rows.slice(i+1).concat(rows.slice(0,i < 0 ? 0 : i)).find(r => !r.pages || r.legacy);
+    if (next) return review(next);
+    if (current && (!current.pages || current.legacy)) return review(current);
+    closeReview();
+    setLayout($('platformLayout').value);
+    renderTable();
+    message('本批处方已全部确认，可下载 ZIP。');
+  }
+
+  $('platformLayout').onchange = () => { setLayout($('platformLayout').value); runPreview(); };
+  $('verified').onchange = redraw;
+  $('pageNo').onchange = loadPage;
+  $('btnNext').onclick = nextRow;
+
+  function png(c) {
+    return new Promise((resolve, reject) => c.toBlob(b => b ? resolve(b) : reject(Error('PNG 导出失败')), 'image/png'));
+  }
+  $('confirmRow').onclick = async () => {
+    if (busy || !current || !base || !$('verified').checked) return;
+    const row = current;
+    const selected = Number($('pageNo').value);
+    if ($('confirmRow').disabled) return;
+    busy = true;
+    document.querySelector('.wrap').inert = true;
+    try {
+      const pages = [];
+      for (const [key] of roles) {
+        const person = poolEntry(row.people[key]);
+        if (person && !document.fonts.check('20px "' + fontFamily(person.fontId) + '"')) {
+          throw Error('字体还未加载，请稍后重新确认');
+        }
+      }
+      const marked = await png($('previewCanvas'));
+      for (let n = 1; n <= source.count; n++) {
+        message('正在生成第 ' + n + ' / ' + source.count + ' 页…');
+        pages.push(n === selected ? marked : await png(await source.page(n)));
+      }
+      await idbSet('blob:' + row.id, pages);
+      Object.assign(row, {pages, markPage:selected, status:'done', legacy:false, error:''});
+      await persistRows();
+      renderTable();
+      $('verified').checked = false;
+      $('confirmRow').disabled = true;
+      message('已生成 ' + pages.length + ' 页。可以继续核对下一条或下载 ZIP。');
+    } catch (err) { reportError(row, err); }
+    finally { busy = false; document.querySelector('.wrap').inert = false; }
+  };
 
   function openStoreModal(storeId) {
     editingStoreId = storeId;
@@ -1170,7 +1153,10 @@
     return {
       store: pick('门店名称', '门店', 'store', 'storename', '店铺名称'),
       date: pick('日期', 'date', '处方日期'),
-      order: pick('美团订单号', '订单号', 'orderno', 'order', '订单编号'),
+      platform: pick('平台','订单平台','platform'),
+      state: pick('链接状态'),
+      rx: pick('处方编号','处方笺编号'),
+      order: pick('平台订单号','美团订单号', '订单号', 'orderno', 'order', '订单编号'),
       patient: pick('患者姓名', '姓名', '患者', 'patient', 'name'),
       url: pick('处方笺图片链接', '图片链接', '处方图片', 'url', 'imageurl', 'link', '图片地址')
     };
@@ -1207,75 +1193,125 @@
     return (d.getMonth() + 1) + '月' + d.getDate() + '号';
   }
 
-  document.getElementById('excelFile').onchange = function (e) {
-    var f = e.target.files && e.target.files[0];
-    if (!f) return;
-    var reader = new FileReader();
-    reader.onload = function () {
-      var buf = reader.result;
-      var wb = XLSX.read(buf, { type: 'array', cellDates: true });
-      var sheet = wb.Sheets[wb.SheetNames[0]];
-      var data = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
-      if (!data.length) { alert('表格为空'); return; }
-      var headers = data[0].map(function (c) { return String(c); });
-      var col = mapColumns(headers);
-      if (col.store < 0 || col.url < 0) {
-        alert('至少需要「门店名称」与「处方笺图片链接」列');
-        return;
-      }
-      var newRows = [];
-      for (var r = 1; r < data.length; r++) {
-        var line = data[r];
-        if (!line || !line.length) continue;
-        var store = String(line[col.store] ?? '').trim();
-        var imageUrl = String(line[col.url] ?? '').trim();
-        if (!store && !imageUrl) continue;
-        var d = col.date >= 0 ? parseCellDate(line[col.date]) : null;
-        newRows.push({
-          id: uid(),
-          store: store,
-          dateKey: dateKey(d),
-          dateDisplay: dateDisplayZh(d),
-          orderNo: col.order >= 0 ? String(line[col.order] ?? '').trim() : '',
-          patient: col.patient >= 0 ? String(line[col.patient] ?? '').trim() : '未命名',
-          imageUrl: imageUrl,
-          status: 'pending'
+  $('excelFile').onchange = async function (event) {
+    const f = event.target.files[0];
+    event.target.value = '';
+    if (!f || busy) return;
+    try {
+      const wb = XLSX.read(await f.arrayBuffer(), {type:'array', cellDates:true});
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      const data = XLSX.utils.sheet_to_json(sheet, {header:1, defval:'', blankrows:true});
+      if (!data.length) return alert('表格为空');
+      const col = mapColumns(data[0]);
+      if (col.store < 0 || col.url < 0) return alert('缺少「门店名称」或「处方笺图片链接」列');
+      const next = [];
+      const origin = XLSX.utils.decode_range(sheet['!ref']).s;
+      for (let i = 1; i < data.length; i++) {
+        const line = data[i];
+        const cell = k => String(line[col[k]] ?? '').trim();
+        const link = sheet[XLSX.utils.encode_cell({r:i+origin.r,c:col.url+origin.c})]?.l?.Target;
+        const imageUrl = RxFiles.parse(cell('url')) ? cell('url') : link || cell('url');
+        if (!cell('store') && !imageUrl) continue;
+        const d = parseCellDate(line[col.date]);
+        const unsafe = typeof line[col.order] === 'number' && Math.abs(line[col.order]) >= 1e15;
+        next.push({
+          id:uid(), store:cell('store'), dateKey:dateKey(d), dateDisplay:dateDisplayZh(d),
+          platform:RxFiles.platform(cell('platform'),imageUrl), linkState:cell('state'),
+          patient:cell('patient') || '未命名', rx:cell('rx'), imageUrl,
+          orderNo:unsafe ? '长单号需用文本格式重新导入' : cell('order'), status:'pending'
         });
       }
-      rows = newRows;
-      persistRows().then(function () { renderTable(); });
-    };
-    reader.readAsArrayBuffer(f);
-    e.target.value = '';
+      if (!next.length) return alert('未找到处方记录');
+      if (rows.length && !confirm('导入新表将替换当前记录和已生成副本，是否继续？')) return;
+      await replaceRows(next);
+    } catch (err) { alert('导入失败，请检查 Excel 文件和浏览器存储空间。'); }
   };
 
-  document.getElementById('clearRows').onclick = function () {
-    if (!confirm('清空导入的处方行？')) return;
-    Promise.all(rows.map(function (row) { return idbDelete('blob:' + row.id); })).then(function () {
-      rows = [];
-      return idbSet('rows', []);
-    }).then(function () { renderTable(); });
+  $('clearRows').onclick = async () => {
+    if (!busy && confirm('清空导入记录和已生成副本？门店和版式将保留。')) await replaceRows([]);
   };
+
+  function choose(row) {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.png,.jpg,.jpeg,.webp,.pdf';
+    input.onchange = async () => {
+      if (!input.files.length || busy || !rows.includes(row)) return;
+      if (row.pages && !confirm('替换原件会移除此条已生成副本，是否继续？')) return;
+      row.local = input.files[0];
+      delete row.pages;
+      delete row.people;
+      delete row.kind;
+      delete row.markPage;
+      row.status = 'pending';
+      row.legacy = false;
+      await idbDelete('blob:' + row.id);
+      await persistRows();
+      review(row);
+    };
+    input.click();
+  }
 
   function renderTable() {
-    var tb = document.getElementById('tbody');
-    tb.innerHTML = '';
-    rows.forEach(function (row) {
-      var tr = document.createElement('tr');
-      var statusText = row.status === 'done' ? '已完成' : row.status === 'error' ? ('失败: ' + (row.error || '')) : row.status === 'processing' ? '处理中' : '待合成';
-      var statusClass = row.status === 'done' ? 'status-ok' : row.status === 'error' ? 'status-err' : 'status-pending';
-      tr.innerHTML =
-        '<td title="' + escAttr(row.store) + '">' + escHtml(row.store) + '</td>' +
-        '<td>' + escHtml(row.dateDisplay) + '</td>' +
-        '<td>' + escHtml(row.orderNo) + '</td>' +
-        '<td>' + escHtml(row.patient) + '</td>' +
-        '<td title="' + escAttr(row.imageUrl) + '">' + escHtml(trunc(row.imageUrl, 36)) + '</td>' +
-        '<td class="' + statusClass + '">' + escHtml(statusText) + '</td>';
-      tb.appendChild(tr);
-    });
-    var done = rows.filter(function (r) { return r.status === 'done'; }).length;
-    document.getElementById('rowsSummary').textContent = rows.length === 0 ? '尚未导入数据。' : ('共 ' + rows.length + ' 条，已完成 ' + done + ' 条。');
-    document.getElementById('btnDownload').disabled = done === 0;
+    const tb = $('tbody');
+    tb.replaceChildren();
+    let done = 0;
+    for (const row of rows) {
+      const tr = tb.insertRow();
+      if (row === current) tr.className = 'active';
+      const store = tr.insertCell();
+      store.textContent = row.store;
+      const date = document.createElement('small');
+      date.textContent = row.dateDisplay;
+      store.append(date);
+      tr.insertCell().textContent = row.platform;
+      const order = tr.insertCell();
+      order.textContent = row.orderNo || '—';
+      if (row.rx) {
+        const rx = document.createElement('small');
+        rx.textContent = '处方 ' + row.rx;
+        order.append(rx);
+      }
+      tr.insertCell().textContent = row.patient;
+      const file = tr.insertCell();
+      if (RxFiles.parse(row.imageUrl)) {
+        const link = document.createElement('a');
+        Object.assign(link,{href:row.imageUrl, target:'_blank', rel:'noopener noreferrer',textContent:'打开原件 ↗'});
+        file.append(link);
+      }
+      if (row.local || row.kind) {
+        const desc = document.createElement('small');
+        desc.textContent = row.local ? '本地 · ' + row.local.name : row.kind;
+        file.append(desc);
+      }
+      const status = tr.insertCell();
+      const expired = !row.local && RxFiles.expired(row);
+      if (row.pages && !row.legacy) done++;
+      status.textContent = row.error || (row.legacy ? '旧版副本，请重新核对' : row.pages ?
+        '已完成 · ' + row.pages.length + ' 页' : expired ? '链接已过期' :
+        row.local ? '已选本地文件' : row.platform === '京东' ? '建议选本地文件' : '待核对');
+      status.className = row.error || (expired && !row.pages) ? 'status-err' :
+        row.pages && !row.legacy ? 'status-ok' : 'status-pending';
+      const actions = tr.insertCell();
+      for (const [text, func] of [['预览',review],['本地文件',choose]]) {
+        const button = document.createElement('button');
+        button.className = 'ghost small';
+        button.textContent = text;
+        button.onclick = () => func(row);
+        actions.append(button);
+      }
+      if (row.local && !row.pages) {
+        const retry = document.createElement('button');
+        retry.className = 'ghost small';
+        retry.textContent = '用链接';
+        retry.onclick = () => { delete row.local; delete row.kind; review(row); };
+        actions.append(retry);
+      }
+    }
+    $('rowsSummary').textContent = rows.length ? '共 ' + rows.length + ' 条，已完成 ' + done + ' 条。' : '尚未导入数据。';
+    $('btnDownload').disabled = !done;
+    $('exportInfo').textContent = done ? '将导出 ' + done + ' 条，跳过未确认的 ' + (rows.length-done) + ' 条。' : '请先确认处方。';
+    $('btnNext').disabled = rows.length === done;
   }
 
   function escHtml(s) {
@@ -1286,156 +1322,53 @@
   function escAttr(s) {
     return String(s).replace(/"/g, '&quot;');
   }
-  function trunc(s, n) {
-    s = String(s);
-    return s.length <= n ? s : s.slice(0, n) + '…';
-  }
-
-  document.getElementById('btnProcess').onclick = function () {
-    var logEl = document.getElementById('processLog');
-    var wrap = document.getElementById('progressWrap');
-    var bar = document.getElementById('progressBar');
-    logEl.textContent = '';
-    wrap.classList.add('show');
-
-    var indices = [];
-    for (var ri = 0; ri < rows.length; ri++) if (rows[ri].imageUrl) indices.push(ri);
-    if (!indices.length) { alert('没有可处理行'); wrap.classList.remove('show'); return; }
-
-    var total = indices.length;
-    var done = 0;
-
-    function finish() {
-      alert('合成结束');
-      wrap.classList.remove('show');
+  $('btnDownload').onclick = async function () {
+    const groups = new Map();
+    for (const row of rows) {
+      if (!row.pages || row.legacy) continue;
+      const key = JSON.stringify([row.store,row.dateKey]);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(row);
     }
-
-    function step() {
-      if (!indices.length) {
-        bar.style.width = '100%';
-        return persistRows().then(function () { renderTable(); }).then(finish);
-      }
-      var idx = indices.shift();
-      var row = rows[idx];
-
-      var st = storeByName(row.store);
-      if (!st) {
-        row.status = 'error';
-        row.error = '未配置该门店';
-        logEl.textContent += 'ERR ' + row.patient + ' 未配置门店\n';
-        done++;
-        bar.style.width = Math.round((done / total) * 100) + '%';
-        return persistRows().then(function () { renderTable(); return step(); });
-      }
-      if (!st.auditIds.length && !st.dispenseIds.length && !st.issueIds.length) {
-        row.status = 'error';
-        row.error = '门店未勾选任何审核人';
-        logEl.textContent += 'ERR ' + row.patient + ' 岗位为空\n';
-        done++;
-        bar.style.width = Math.round((done / total) * 100) + '%';
-        return persistRows().then(function () { renderTable(); return step(); });
-      }
-
-      row.status = 'processing';
-      row.error = undefined;
-      row.blob = undefined;
-      renderTable();
-
-      return composeRowImage(row.imageUrl, st).then(function (blob) {
-        row.status = 'done';
-        row.blob = blob;
-        logEl.textContent += 'OK ' + row.patient + '\n';
-      }).catch(function (e) {
-        row.status = 'error';
-        row.error = e.message || String(e);
-        logEl.textContent += 'ERR ' + row.patient + ': ' + row.error + '\n';
-      }).then(function () {
-        done++;
-        bar.style.width = Math.round((done / total) * 100) + '%';
-        return persistRows();
-      }).then(function () {
-        renderTable();
-        return step();
-      });
-    }
-
-    step();
-  };
-
-  document.getElementById('btnDownload').onclick = function () {
-    var doneRows = rows.filter(function (r) { return r.status === 'done' && r.blob; });
-    if (!doneRows.length) { alert('没有可下载图片'); return; }
-
-    var groups = new Map();
-    doneRows.forEach(function (r) {
-      var key = r.store + '\0' + r.dateKey;
-      if (!groups.has(key)) {
-        groups.set(key, { store: r.store, dateDisplay: r.dateDisplay, items: [] });
-      }
-      groups.get(key).items.push(r);
-    });
-
-    var zipCount = 0;
-    function sanitizeFileName(name) {
-      var s = String(name || '未命名').replace(/[\\/:*?"<>|]/g, '_').trim();
-      return s || '未命名';
-    }
-
-    var iter = groups.values();
-    function nextZip() {
-      var it = iter.next();
-      if (it.done) {
-        alert('已触发 ' + zipCount + ' 个 ZIP 下载');
-        return;
-      }
-      var g = it.value;
-      var folderName = sanitizeFileName(g.store) + g.dateDisplay;
-      var zip = new JSZip();
-      var folder = zip.folder(folderName);
-      var used = {};
-      g.items.forEach(function (r) {
-        var base = sanitizeFileName(r.patient);
-        used[base] = (used[base] || 0) + 1;
-        var fname = used[base] === 1 ? base + '.png' : base + '_' + used[base] + '.png';
-        folder.file(fname, r.blob);
-      });
-      zip.generateAsync({ type: 'blob' }).then(function (blob) {
-        var a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = folderName + '.zip';
+    const safe = text => String(text).replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').trim().replace(/^\.+$/,'_') || '未命名';
+    this.disabled = true;
+    try {
+      for (const items of groups.values()) {
+        const folder = safe(items[0].store) + items[0].dateDisplay;
+        const zip = new JSZip();
+        const names = new Set();
+        for (const row of items) {
+          const name = safe(row.patient);
+          row.pages.forEach((blob, index) => {
+            const stem = name + (row.pages.length > 1 ? '_第' + (index+1) + '页' : '');
+            let key = stem, i = 1;
+            while (names.has(key.toLowerCase())) key = stem + '_' + (++i);
+            names.add(key.toLowerCase());
+            zip.file(folder + '/' + key + '.png',blob);
+          });
+        }
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(await zip.generateAsync({type:'blob'}));
+        a.download = folder + '.zip';
         a.click();
-        URL.revokeObjectURL(a.href);
-        zipCount++;
-        setTimeout(nextZip, 280);
-      });
-    }
-    nextZip();
+        setTimeout(() => URL.revokeObjectURL(a.href),30000);
+        await new Promise(resolve => setTimeout(resolve,300));
+      }
+    } catch { alert('打包失败，请检查浏览器内存和存储空间。'); }
+    finally { renderTable(); }
   };
 
   loadPersisted()
     .then(function () {
       renderPoolTable();
       renderStoreTable();
-      buildLayoutForm();
+      setLayout(rows[0]?.platform || '美团');
       renderTable();
-      return registerRxFontsWithFontFaceAPI();
-    })
-    .then(function () {
-      return ensureBundledFontsLoaded();
-    })
-    .then(function () {
-      updateFontStatus();
-      return loadTemplateImage();
-    })
-    .then(function () {
       runPreview();
-    })
-    .catch(function () {
-      updateFontStatus();
-      runPreview();
+      ensureBundledFontsLoaded().then(() => { if (!busy) schedulePreview(); });
     });
 
-  });
+  })();
 })();
   </script>
 </body>
