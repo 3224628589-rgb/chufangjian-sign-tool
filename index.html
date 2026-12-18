@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-app-version="12.0.3">
+<html lang="zh-CN" data-app-version="12.1.0">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -8,7 +8,7 @@
   <meta name="referrer" content="no-referrer">
   <script src="./vendor/xlsx.full.min.js"></script>
   <script src="./vendor/jszip.min.js"></script>
-  <script src="./files.js?v=12.0.3"></script>
+  <script src="./files.js?v=12.1.0"></script>
   <!-- 手写字体：同目录 ziti1.ttf～ziti5.ttf（脚本写入 @font-face，发版改 data-app-version 可刷缓存） -->
   <style id="bundledFontFaces"></style>
   <script>
@@ -16,7 +16,7 @@
     (function () {
       var proto = typeof location !== 'undefined' ? location.protocol : '';
       var q = (proto === 'http:' || proto === 'https:')
-        ? ('?v=' + encodeURIComponent(document.documentElement.getAttribute('data-app-version') || '12.0.3'))
+        ? ('?v=' + encodeURIComponent(document.documentElement.getAttribute('data-app-version') || '12.1.0'))
         : '';
       var css = '';
       for (var i = 1; i <= 5; i++) {
@@ -297,7 +297,6 @@
     #reviewTitle,#reviewMessage {overflow-wrap:anywhere;line-height:1.7}
     #reviewMessage {min-height:1.6em;font-size:13px}
     #reviewDetails {padding:12px 0;border-top:1px solid var(--border)}
-    #reviewDetails label {display:flex;gap:8px;font-size:13px;margin-bottom:14px}
     #reviewTitle {font-size:14px;font-weight:600}
     .layout-grid>* {min-width:0}
     #rxRows .status-err {max-width:210px}
@@ -312,7 +311,7 @@
           <h1>处方笺签名小工具</h1>
           <span id="appVersionBadge" class="app-version-badge" title="当前页面版本（发版后若未变请强制刷新浏览器缓存）"></span>
         </div>
-        <p>导入处方，核对经办人后生成标注副本。文件在当前浏览器处理。</p>
+        <p>导入 Excel，设置一次，批量导出整表处方。文件在当前浏览器处理。</p>
       </div>
       <button type="button" class="ghost" id="btnGuide" aria-haspopup="dialog">使用指南</button>
     </div>
@@ -390,16 +389,18 @@
       <div class="tier-h">
         <span class="tier-num">4</span>
         <div>
-          <div class="tier-title">核对处方与经办人</div>
-          <div class="tier-sub">各平台单独记住版式。坐标按 840 × 980 的比例换算，左上角为原点。</div>
+          <div class="tier-title">批量设置与预览</div>
+          <div class="tier-sub">同一门店共用药师设置，三个岗位均可留空。字号和坐标按平台保存，基准尺寸为 840 × 980。</div>
         </div>
       </div>
       <div class="tier-body">
         <div class="row">
+          <label for="batchStore" class="muted" id="storeLabel" hidden>门店</label>
+          <select id="batchStore" hidden></select>
           <label for="platformLayout" class="muted">平台版式</label>
           <select id="platformLayout"><option>美团</option><option>淘宝闪购</option><option>京东</option><option>下单屏</option><option>其他</option></select>
           <button type="button" class="ghost small" id="btnLayoutReset">重置当前版式</button>
-          <button type="button" class="ghost small" id="btnNext">下一条待核对</button>
+          <button type="button" class="ghost small" id="btnNext">预览下一条</button>
         </div>
         <div id="reviewTitle"></div>
         <p id="reviewMessage" role="status"></p>
@@ -412,21 +413,17 @@
           <div>
             <div class="layout-form" id="layoutForm"></div>
             <div id="viewOnlyNote" hidden>
-              <strong>需要导出标注副本？</strong><br>
+              <strong>需要批量导出？</strong><br>
               右键点击原图，选择「复制图片」，再点击下方区域并粘贴。也可以选择本地文件。
               <input type="text" id="pasteOriginal" autocomplete="off" spellcheck="false" aria-label="粘贴原图" placeholder="点此后按 Ctrl + V 或 ⌘ + V 粘贴原图">
               <span id="pasteHint" role="status"></span>
             </div>
-            <div id="reviewDetails" hidden>
-              <label><input type="checkbox" id="verified">我已核对本条处方、实际经办人及标注位置</label>
-              <button type="button" id="confirmRow" disabled>确认并合成此条</button>
-              <p class="muted">仅在所选页添加姓名标注。请保留原件，标注副本不能代替本人签署。</p>
-            </div>
+            <p class="muted" id="reviewDetails">留空的岗位不添加姓名，原有内容保留。请只选择实际经办人，标注副本不能代替本人签署。</p>
           </div>
           <div>
             <div class="row" id="pageBar" hidden>
               <label for="pageNo" class="muted">标注页</label><select id="pageNo"></select>
-              <span class="muted">导出保留所有页面</span>
+              <span class="muted">同平台多页 PDF 共用标注页，保留所有页</span>
             </div>
             <div id="nativePanel" hidden>
               <span id="nativeLabel" class="muted">原件预览 · 暂未添加标注</span>
@@ -446,14 +443,14 @@
       <div class="tier-h">
         <span class="tier-num">5</span>
         <div>
-          <div class="tier-title">导出标注副本</div>
-          <div class="tier-sub">按门店和日期打包已确认的 PNG。多页处方按页编号。</div>
+          <div class="tier-title">批量导出</div>
+          <div class="tier-sub">按第 4 步设置处理整份 Excel，按门店和日期分文件夹打包。多页处方按页编号。</div>
         </div>
       </div>
       <div class="tier-body">
         <div class="row">
-          <button type="button" id="btnDownload" disabled>下载 ZIP</button>
-          <span id="exportInfo" class="muted"></span>
+          <button type="button" id="btnDownload" disabled>批量合成并下载 ZIP</button>
+          <span id="exportInfo" role="status" class="muted"></span>
         </div>
       </div>
     </div>
@@ -468,12 +465,12 @@
         <p>将经办人加入名单池，再按门店和岗位勾选可选人员。门店名称需与导入表一致。</p>
         <h3>导入与预览</h3>
         <p>导入 288 导出的 Excel，兼容「平台订单号」和「美团订单号」。若旧缓存缺少订单号，请重新导入表格。点击每行的「预览」打开原件。</p>
-        <p>链接过期时请重新取图。部分平台只允许直接展示原图。需要导出时，可以右键复制原图并粘贴到指定区域，或选择本地 PDF、PNG、JPEG 或 WebP。请核对患者和订单后再确认。</p>
-        <h3>逐条核对</h3>
-        <p>选择实际经办人，未参与的岗位留空。请按原件调整位置，各平台独立保存。多页 PDF 可选标注页，其他页不加标注。</p>
-        <p>勾选核对声明并确认合成。点击「下一条待核对」继续，最后按门店和日期下载 ZIP。</p>
+        <p>链接过期时请重新取图。部分平台只允许直接展示原图。需要导出时，可以右键复制原图并粘贴到指定区域，或选择本地 PDF、PNG、JPEG 或 WebP。请核对患者和订单。</p>
+        <h3>批量设置与导出</h3>
+        <p>第 4 步按门店选择本批实际经办人，留空的岗位不添加姓名。三个岗位都留空也能导出。若同店经办人不同，请拆分表格处理。</p>
+        <p>预览一张即可调整该平台的字号和位置。多页 PDF 默认标注第 1 页，可按平台切换。第 5 步一次下载整表，失败原因见第 3 步。</p>
         <h3>本机数据</h3>
-        <p>浏览器保存门店、版式、导入记录和已生成副本。临时选择的本地原件刷新后需重选。共用电脑使用完请清空导入数据。</p>
+        <p>浏览器保存门店、版式和导入记录。刷新或换表后请重新选择本批经办人、标注页和本地原件。共用电脑使用完请清空导入数据。</p>
       </div>
       <div class="modal-f">
         <button type="button" id="guideClose">我知道了</button>
@@ -513,7 +510,7 @@
   <script>
 (function () {
   (function syncVersionUi() {
-    var ver = document.documentElement.getAttribute('data-app-version') || '12.0.3';
+    var ver = document.documentElement.getAttribute('data-app-version') || '12.1.0';
     var badge = document.getElementById('appVersionBadge');
     if (badge) badge.textContent = 'V' + ver;
     document.title = '处方笺签名小工具 · V' + ver;
@@ -535,7 +532,7 @@
    * http(s) 下可带版本号便于刷新缓存。
    */
   function buildTemplateSrcList() {
-    var v = encodeURIComponent(window.APP_ASSET_VERSION || '12.0.3');
+    var v = encodeURIComponent(window.APP_ASSET_VERSION || '12.1.0');
     var isHttp = typeof location !== 'undefined' && (location.protocol === 'http:' || location.protocol === 'https:');
     return TEMPLATE_BASES.map(function (f) {
       return isHttp ? (f + '?v=' + v) : f;
@@ -584,6 +581,22 @@
   const roles = [['audit','审核'], ['dispense','调剂'], ['issue','发药']];
   let current = null, source = null, base = null, generation = 0, rendering = 0;
   let busy = false;
+  const batchPeople = new Map();
+  const markPages = new Map();
+  function personFor(store, key) {
+    const id = batchPeople.get(store)?.[key];
+    return id && storeByName(store)?.[key+'Ids']?.includes(id) ? poolEntry(id) : null;
+  }
+  function initBatch() {
+    batchPeople.clear();
+    markPages.clear();
+    const names = [...new Set(rows.map(row => row.store))];
+    $('batchStore').replaceChildren(...names.map(name => new Option(name || '未填写门店', name)));
+    $('storeLabel').hidden = $('batchStore').hidden = !names.length;
+    setLayout(rows[0]?.platform || '美团');
+    renderTable();
+    runPreview();
+  }
   function setLayout(name) {
     $('platformLayout').value = name;
     layout = layouts[name] ||= structuredClone(DEFAULT_LAYOUT);
@@ -647,7 +660,7 @@
   }
 
   function persistRows() {
-    return idbSet('rows', rows.map(({local, blob, pages, ...data}) => data));
+    return idbSet('rows', rows.map(({local, blob, pages, lastExport, ...data}) => data));
   }
   async function replaceRows(next) {
     closeReview();
@@ -658,9 +671,7 @@
     const tx = db.transaction(STORE_KV,'readwrite');
     previous.forEach(r => tx.objectStore(STORE_KV).delete('blob:' + r.id));
     db.close();
-    renderTable();
-    setLayout(rows[0]?.platform || '美团');
-    runPreview();
+    initBatch();
   }
   function loadPersisted() {
     return idbGet('auditorPool').then(function (p) {
@@ -678,20 +689,10 @@
       return idbGet('rows');
     }).then(function (r) {
       if (!Array.isArray(r)) return;
-      rows = r;
-      return Promise.all(rows.map(async row => {
-        row.platform = RxFiles.platform(row.platform || '', row.imageUrl);
-        if (row.status === 'done') {
-          const saved = await idbGet('blob:' + row.id);
-          if (Array.isArray(saved) && saved.length) { row.pages = saved; return; }
-          if (saved instanceof ArrayBuffer) {
-            row.pages = [new Blob([saved], {type:'image/png'})];
-            row.legacy = true;
-            return;
-          }
-        }
-        row.status = 'pending';
-        row.error = '';
+      // Old per-row names and rendered copies must never feed a new batch.
+      rows = r.map(({people, markPage, legacy, ...row}) => ({
+        ...row, platform:RxFiles.platform(row.platform || '', row.imageUrl),
+        status:'pending', error:''
       }));
     }).catch(function (e) { console.warn(e); });
   }
@@ -704,17 +705,17 @@
     return 'RxHand' + fontId;
   }
 
-  const fonts = new Map();
+  const fonts = new Map(), fontLoads = new Map();
   function requestFont(id) {
     if (!fonts.has(id)) {
       fonts.set(id, 'loading');
-      document.fonts.load('20px "' + fontFamily(id) + '"').then(list => {
+      fontLoads.set(id, document.fonts.load('20px "' + fontFamily(id) + '"').then(list => {
         fonts.set(id, list.length ? 'ready' : 'failed');
       }, () => fonts.set(id, 'failed')).then(() => {
-        if (!busy && roles.some(([key]) => poolEntry(current?.people?.[key])?.fontId === id)) {
-          schedulePreview();
+        if (!busy && roles.some(([key]) => personFor($('batchStore').value,key)?.fontId === id)) {
+          redraw();
         }
-      });
+      }));
     }
     return fonts.get(id);
   }
@@ -783,8 +784,10 @@
         persistAll().then(function () { renderStoreTable(); schedulePreview(); });
       };
     });
-    if (current) {
-      current.people = {};
+    if (rows.length) {
+      for (const [name, selected] of batchPeople) {
+        for (const [key] of roles) if (!personFor(name, key)) delete selected[key];
+      }
       buildLayoutForm();
       schedulePreview();
     }
@@ -792,25 +795,27 @@
 
   function buildLayoutForm() {
     const form = $('layoutForm');
-    const store = current && storeByName(current.store);
+    const storeName = $('batchStore').value;
+    const store = storeByName(storeName);
     form.replaceChildren();
     for (const [key, label] of roles) {
       const group = document.createElement('div');
       group.className = 'grp';
       group.innerHTML = '<h4>' + label + '药师</h4>';
-      if (current) {
+      if (rows.length) {
         const people = document.createElement('select');
         people.id = 'person-' + key;
         people.setAttribute('aria-label',label + '药师');
         const ids = store?.[key + 'Ids'] || [];
-        people.add(new Option(ids.length ? '请选择实际经办人（可留空）' : '未配置该岗位', ''));
+        people.add(new Option(ids.length ? '留空，不添加姓名' : '未配置，留空', ''));
         for (const id of ids) {
           const entry = poolEntry(id);
           if (entry) people.add(new Option(entry.name, id));
         }
-        people.value = current.people?.[key] || '';
+        people.value = personFor(storeName, key)?.id || '';
         people.onchange = () => {
-          current.people[key] = people.value;
+          if (!batchPeople.has(storeName)) batchPeople.set(storeName,{});
+          batchPeople.get(storeName)[key] = people.value;
           schedulePreview();
         };
         group.append(people);
@@ -901,8 +906,6 @@
     $('viewOnlyNote').hidden = true;
     $('pasteHint').textContent = '';
     $('pasteOriginal').value = '';
-    $('verified').checked = false;
-    $('verified').disabled = $('confirmRow').disabled = true;
     hideNative();
     if (pdfUrl) URL.revokeObjectURL(pdfUrl);
     pdfUrl = null;
@@ -912,67 +915,56 @@
     rendering++;
     if (source) source.close();
     current = source = base = null;
-    $('pageBar').hidden = $('reviewDetails').hidden = $('previewCanvas').hidden = true;
+    $('pageBar').hidden = $('previewCanvas').hidden = true;
     $('previewCanvas').width = 840;
     $('reviewTitle').textContent = '';
-    $('platformLayout').disabled = false;
     message('');
+  }
+
+  // Preview and ZIP use the same scaling, alignment and typeface.
+  function drawNames(canvas, store, positions, template = false) {
+    const {width:w, height:h} = canvas;
+    const ctx = canvas.getContext('2d');
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    for (const [key,label] of roles) {
+      const person = personFor(store,key);
+      if (!person && !template) continue;
+      const {size,x,y} = positions[key];
+      const px = x*w/840, py = y*h/980;
+      const fontSize = size*Math.min(w/840,h/980);
+      if (person) {
+        const state = requestFont(person.fontId);
+        if (state !== 'ready') return state === 'failed' ? '字体加载失败，请刷新页面后重试' : '正在加载所选字体…';
+      }
+      ctx.font = fontSize+'px '+(person ? '"' + fontFamily(person.fontId) + '", sans-serif' : 'sans-serif');
+      const text = person ? person.name : label;
+      const half = ctx.measureText(text).width/2;
+      if (px < half || px+half > w || py < fontSize/2 || py+fontSize/2 > h) return label+'药师姓名超出页面，请调整位置';
+      ctx.fillStyle = person ? '#1a1a1a' : '#2475cc';
+      ctx.fillText(text,px,py);
+    }
+    return '';
   }
 
   function redraw() {
     const preview = $('previewCanvas');
     if (!base) { preview.hidden = true; return; }
     const viewOnly = $('remoteOriginal').firstElementChild === base;
-    const w = preview.width = base.naturalWidth || base.width;
-    const h = preview.height = base.naturalHeight || base.height;
-    const ctx = preview.getContext('2d');
-    if (!viewOnly) ctx.drawImage(base, 0, 0);
+    preview.width = base.naturalWidth || base.width;
+    preview.height = base.naturalHeight || base.height;
+    if (!viewOnly) preview.getContext('2d').drawImage(base,0,0);
     preview.hidden = false;
-    let count = 0, clipped = false, fontIssue = '';
-    for (const [key, label] of roles) {
-      const person = poolEntry(current?.people?.[key]);
-      const {size,x,y} = layout[key];
-      const px = x * w/840, py = y * h/980;
-      const fontSize = size * Math.min(w/840,h/980);
-      ctx.textBaseline = 'middle';
-      ctx.textAlign = 'center';
-      ctx.font = fontSize + 'px "' + fontFamily(person?.fontId || 1) + '", sans-serif';
-      if (!person) ctx.font = fontSize + 'px sans-serif';
-      if (person) {
-        const fontState = requestFont(person.fontId);
-        if (fontState !== 'ready') {
-          fontIssue = fontState === 'failed' ? '字体加载失败，请刷新页面后重试' : '正在加载所选字体，请稍候…';
-          continue;
-        }
-        count++;
-        const half = ctx.measureText(person.name).width/2;
-        clipped ||= px < half || px + half > w || py < fontSize/2 || py + fontSize/2 > h;
-        ctx.fillStyle = '#1a1a1a';
-        ctx.fillText(person.name, px, py);
-      } else if (!current) {
-        ctx.fillStyle = '#2475cc';
-        ctx.fillText(label, px, py);
-      }
-    }
-    if (!current) return;
-    if (viewOnly) {
-      message(fontIssue || (clipped ? '姓名超出页面，请调整位置' :
-        '原图已显示，可预览标注位置。平台限制直接导出，请粘贴原图或选择本地文件。'), clipped);
-      return;
-    }
-    const invalid = $('layoutForm').querySelector('input:invalid');
-    const issue = !storeByName(current.store) ? '请先在第 2 步配置这家门店' :
-      fontIssue ? fontIssue : invalid ? '请检查字号和坐标范围' : clipped ? '姓名超出页面，请调整位置' :
-      !count ? '请选择本条处方的实际经办人' : '';
-    message(issue || (current.pages ? '已生成过副本。修改后请重新确认，才会替换下载内容。' : '请核对原件与姓名位置，确认后生成副本。'), !!(clipped || invalid));
-    $('verified').disabled = !!issue;
-    $('confirmRow').disabled = busy || !!issue || !$('verified').checked;
+    const issue = drawNames(preview, $('batchStore').value, layout, !rows.length);
+    if (issue) message(issue, true);
+    else if (viewOnly) message('平台仅允许预览。请粘贴原图或选择本地文件后再导出这条处方。');
+    else if (current) message('当前仅为预览，第 5 步将处理整份表格。');
+    else message('美团模板示意。可在第 3 步预览实际处方。');
   }
 
   function schedulePreview() {
-    $('verified').checked = false;
-    $('confirmRow').disabled = true;
     redraw();
+    if (!busy) updateExportInfo();
   }
 
   async function runPreview() {
@@ -988,7 +980,6 @@
       const image = await loadTemplateImage();
       if (token !== generation) return;
       base = image;
-      message('美团模板示意。选择处方后可核对实际版式。');
       schedulePreview();
     } catch { if (token === generation) message('请在第 3 步预览实际处方。'); }
   }
@@ -996,7 +987,6 @@
   async function loadPage() {
     const token = ++rendering;
     base = null;
-    $('reviewDetails').hidden = true;
     schedulePreview();
     message('正在渲染页面…');
     try {
@@ -1004,7 +994,6 @@
       if (token !== rendering) return;
       hideNative();
       base = page;
-      $('reviewDetails').hidden = false;
       schedulePreview();
     } catch (err) {
       if (token === rendering) reportError(current, err);
@@ -1014,7 +1003,7 @@
   function reportError(row, err) {
     nativePreview();
     row.error = err.message || '读取失败';
-    if (!row.pages) row.status = 'error';
+    row.status = 'error';
     message(row.error, true);
     renderTable();
   }
@@ -1024,9 +1013,8 @@
     closeReview();
     current = row;
     const token = generation;
-    row.people ||= {};
+    $('batchStore').value = row.store;
     setLayout(row.platform);
-    $('platformLayout').disabled = true;
     $('reviewTitle').textContent = [row.store, row.dateDisplay, row.patient, row.orderNo, row.rx, row.local?.name].filter(Boolean).join(' · ');
     $('review').scrollIntoView({block:'start'});
     const original = RxFiles.parse(row.imageUrl);
@@ -1036,7 +1024,7 @@
     pendingDownload = new AbortController();
     message(row.local ? '正在读取本地文件…' : '正在下载处方原件…');
     row.error = '';
-    if (!row.pages) row.status = 'pending';
+    row.status = 'pending';
     renderTable();
     try {
       const blob = await RxFiles.read(row, pendingDownload.signal);
@@ -1057,7 +1045,14 @@
       row.kind = doc.type;
       $('pageNo').replaceChildren();
       for (let n = 1; n <= doc.count; n++) $('pageNo').add(new Option('第 ' + n + ' / ' + doc.count + ' 页', n));
-      if (row.markPage <= doc.count) $('pageNo').value = row.markPage;
+      const selected = markPages.get(row.platform) || 1;
+      if (doc.count > 1 && selected > doc.count) {
+        $('pageNo').add(new Option('第 ' + selected + ' 页不存在，请重选', selected));
+        $('pageNo').value = selected;
+        $('pageBar').hidden = false;
+        throw Error('该处方没有第 ' + selected + ' 页，请重选标注页');
+      }
+      $('pageNo').value = doc.count === 1 ? 1 : selected;
       $('pageBar').hidden = doc.count === 1;
       renderTable();
       await loadPage();
@@ -1073,7 +1068,7 @@
           $('imageStage').classList.add('view-only');
           $('viewOnlyNote').hidden = false;
           row.kind = '原图';
-          if (!row.pages) row.status = 'preview';
+          row.status = 'preview';
           renderTable();
           schedulePreview();
           return;
@@ -1082,58 +1077,34 @@
       reportError(row, err);
     }
   }
-  function nextRow() {
-    const i = rows.indexOf(current);
-    const next = rows.slice(i+1).concat(rows.slice(0,i < 0 ? 0 : i)).find(r => !r.pages || r.legacy);
-    if (next) return review(next);
-    if (current && (!current.pages || current.legacy)) return review(current);
+  $('batchStore').onchange = () => {
+    const matches = rows.filter(r => r.store === $('batchStore').value);
+    review(matches.find(r => r.platform === $('platformLayout').value) || matches[0]);
+  };
+  $('platformLayout').onchange = () => {
+    const name = $('platformLayout').value;
+    const sample = rows.find(r => r.platform === name && r.store === $('batchStore').value);
+    if (sample) return review(sample);
     closeReview();
-    setLayout($('platformLayout').value);
+    setLayout(name);
     renderTable();
-    message('本批处方已全部确认，可下载 ZIP。');
-  }
-
-  $('platformLayout').onchange = () => { setLayout($('platformLayout').value); runPreview(); };
-  $('verified').onchange = redraw;
-  $('pageNo').onchange = loadPage;
-  $('btnNext').onclick = nextRow;
+    runPreview();
+  };
+  $('pageNo').onchange = () => {
+    const n = Number($('pageNo').value);
+    if (!source || n > source.count) return;
+    markPages.set(current.platform,n);
+    current.error = '';
+    renderTable();
+    loadPage();
+  };
+  $('btnNext').onclick = () => review(rows[(rows.indexOf(current)+1) % rows.length]);
   $('retryPreview').onclick = () => review(current);
   $('localPreview').onclick = () => { if (current) choose(current); };
 
   function png(c) {
     return new Promise((resolve, reject) => c.toBlob(b => b ? resolve(b) : reject(Error('PNG 导出失败')), 'image/png'));
   }
-  $('confirmRow').onclick = async () => {
-    if (busy || !current || !base || !source || !$('verified').checked) return;
-    const row = current;
-    const selected = Number($('pageNo').value);
-    if ($('confirmRow').disabled) return;
-    busy = true;
-    document.querySelector('.wrap').inert = true;
-    try {
-      const pages = [];
-      for (const [key] of roles) {
-        const person = poolEntry(row.people[key]);
-        if (person && !document.fonts.check('20px "' + fontFamily(person.fontId) + '"')) {
-          throw Error('字体还未加载，请稍后重新确认');
-        }
-      }
-      const marked = await png($('previewCanvas'));
-      for (let n = 1; n <= source.count; n++) {
-        message('正在生成第 ' + n + ' / ' + source.count + ' 页…');
-        pages.push(n === selected ? marked : await png(await source.page(n)));
-      }
-      await idbSet('blob:' + row.id, pages);
-      Object.assign(row, {pages, markPage:selected, status:'done', legacy:false, error:''});
-      await persistRows();
-      renderTable();
-      $('verified').checked = false;
-      $('confirmRow').disabled = true;
-      message('已生成 ' + pages.length + ' 页。可以继续核对下一条或下载 ZIP。');
-    } catch (err) { reportError(row, err); }
-    finally { busy = false; document.querySelector('.wrap').inert = false; }
-  };
-
   function openStoreModal(storeId) {
     editingStoreId = storeId;
     var s = stores.find(function (x) { return x.id === storeId; });
@@ -1323,7 +1294,8 @@
         });
       }
       if (!next.length) return alert('未找到处方记录');
-      if (rows.length && !confirm('导入新表将替换当前记录和已生成副本，是否继续？')) return;
+      if (busy) return;
+      if (rows.length && !confirm('导入新表将替换当前记录并清空本批药师选择，是否继续？')) return;
       await replaceRows(next);
     } catch (err) { alert('导入失败，请检查 Excel 文件和浏览器存储空间。'); }
   };
@@ -1362,15 +1334,11 @@
 
   async function useLocal(row, file) {
     if (!file || busy || !rows.includes(row)) return;
-    if (row.pages && !confirm('替换原件会移除此条已生成副本，是否继续？')) return;
     const token = generation;
     row.local = file;
-    delete row.pages;
-    delete row.people;
+    delete row.lastExport;
     delete row.kind;
-    delete row.markPage;
     row.status = 'pending';
-    row.legacy = false;
     await idbDelete('blob:' + row.id);
     await persistRows();
     if (token === generation) review(row);
@@ -1387,7 +1355,6 @@
   function renderTable() {
     const tb = $('tbody');
     tb.replaceChildren();
-    let done = 0;
     for (const row of rows) {
       const tr = tb.insertRow();
       if (row === current) tr.className = 'active';
@@ -1418,12 +1385,9 @@
       }
       const status = tr.insertCell();
       const expired = !row.local && RxFiles.expired(row);
-      if (row.pages && !row.legacy) done++;
-      status.textContent = row.error || (row.legacy ? '旧版副本，请重新核对' : row.pages ?
-        '已完成 · ' + row.pages.length + ' 页' : expired ? '链接已过期' :
-        row.local ? '已选本地文件' : row.status === 'preview' ? '仅可预览' : '待核对');
-      status.className = row.error || (expired && !row.pages) ? 'status-err' :
-        row.pages && !row.legacy ? 'status-ok' : 'status-pending';
+      status.textContent = row.error || (expired ? '链接已过期' : row.status === 'preview' ? '仅可预览' :
+        row.lastExport ? '上次已导出 · ' + row.lastExport + ' 页' : row.local ? '已选本地文件' : '待导出');
+      status.className = row.error || expired ? 'status-err' : row.lastExport ? 'status-ok' : 'status-pending';
       const actions = tr.insertCell();
       for (const [text, func] of [['预览',review],['本地文件',choose]]) {
         const button = document.createElement('button');
@@ -1432,19 +1396,31 @@
         button.onclick = () => func(row);
         actions.append(button);
       }
-      if (row.local && !row.pages) {
+      if (row.local) {
         const retry = document.createElement('button');
         retry.className = 'ghost small';
         retry.textContent = '用链接';
-        retry.onclick = () => { delete row.local; delete row.kind; review(row); };
+        retry.onclick = () => { delete row.local; delete row.lastExport; delete row.kind; review(row); };
         actions.append(retry);
       }
     }
     if (!current && rows.some(row => row.platform === '淘宝闪购')) RxFiles.warm();
-    $('rowsSummary').textContent = rows.length ? '共 ' + rows.length + ' 条，已完成 ' + done + ' 条。' : '尚未导入数据。';
-    $('btnDownload').disabled = !done;
-    $('exportInfo').textContent = done ? '将导出 ' + done + ' 条，跳过未确认的 ' + (rows.length-done) + ' 条。' : '请先确认处方。';
-    $('btnNext').disabled = rows.length === done;
+    $('rowsSummary').textContent = rows.length ? '共 ' + rows.length + ' 条。' : '尚未导入数据。';
+    $('btnNext').textContent = current ? '预览下一条' : '预览首条';
+    $('btnNext').disabled = !rows.length || (rows.length === 1 && !!current);
+    updateExportInfo();
+  }
+
+  function updateExportInfo() {
+    if (busy) return;
+    const names = new Set([...batchPeople.keys()].filter(name => roles.some(([key]) => personFor(name,key))));
+    const invalid = [...$('layoutForm').querySelectorAll('input:invalid')].some(input =>
+      [...names].some(name => personFor(name,input.dataset.role)));
+    const marked = rows.filter(row => names.has(row.store)).length;
+    $('btnDownload').disabled = !rows.length || invalid;
+    $('exportInfo').textContent = !rows.length ? '请先导入 Excel。' : invalid ? '请检查字号和坐标范围。' :
+      '共 ' + rows.length + ' 条，' + (marked ? marked + ' 条添加姓名' +
+        (marked < rows.length ? '，' + (rows.length-marked) + ' 条不添加姓名。' : '。') : '三个岗位均留空，将全部按原图导出。');
   }
 
   function escHtml(s) {
@@ -1455,49 +1431,94 @@
   function escAttr(s) {
     return String(s).replace(/"/g, '&quot;');
   }
-  $('btnDownload').onclick = async function () {
-    const groups = new Map();
-    for (const row of rows) {
-      if (!row.pages || row.legacy) continue;
-      const key = JSON.stringify([row.store,row.dateKey]);
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(row);
+  async function compose(row) {
+    const positions = layouts[row.platform] || DEFAULT_LAYOUT;
+    const selected = roles.map(([key]) => personFor(row.store,key)).filter(Boolean);
+    for (const person of selected) {
+      if (requestFont(person.fontId) === 'loading') await fontLoads.get(person.fontId);
+      if (fonts.get(person.fontId) !== 'ready') throw Error('字体加载失败，请刷新页面后重试');
     }
-    const safe = text => String(text).replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').trim().replace(/^\.+$/,'_') || '未命名';
-    this.disabled = true;
+    const doc = await RxFiles.open(await RxFiles.read(row));
     try {
-      for (const items of groups.values()) {
-        const folder = safe(items[0].store) + items[0].dateDisplay;
-        const zip = new JSZip();
-        const names = new Set();
-        for (const row of items) {
-          const name = safe(row.patient);
-          row.pages.forEach((blob, index) => {
-            const stem = name + (row.pages.length > 1 ? '_第' + (index+1) + '页' : '');
-            let key = stem, i = 1;
-            while (names.has(key.toLowerCase())) key = stem + '_' + (++i);
-            names.add(key.toLowerCase());
-            zip.file(folder + '/' + key + '.png',blob);
-          });
+      const marked = doc.count === 1 ? 1 : markPages.get(row.platform) || 1;
+      if (selected.length && marked > doc.count) throw Error('缺少第 ' + marked + ' 页，请调整该平台标注页');
+      const pages = [];
+      for (let n = 1; n <= doc.count; n++) {
+        const canvas = await doc.page(n);
+        try {
+          if (n === marked && selected.length) {
+            const issue = drawNames(canvas,row.store,positions);
+            if (issue) throw Error(issue);
+          }
+          pages.push(await png(canvas));
+        } finally { canvas.width = canvas.height = 0; }
+      }
+      return pages;
+    } finally { await doc.close(); }
+  }
+
+  $('btnDownload').onclick = async function () {
+    if (busy || this.disabled || !rows.length) return;
+    busy = true;
+    this.disabled = true;
+    document.querySelector('.wrap').inert = true;
+    const info = $('exportInfo');
+    const safe = text => String(text).replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').trim().replace(/^\.+$/,'_') || '未命名';
+    const zip = new JSZip(), names = new Set(), completed = new Map();
+    let result;
+    try {
+      // Always start from originals, including on repeat downloads.
+      for (const [i,row] of rows.entries()) {
+        delete row.lastExport;
+        row.error = '';
+        info.textContent = '正在合成 ' + (i+1) + ' / ' + rows.length + ' 条…';
+        let pages;
+        try { pages = await compose(row); }
+        catch (err) {
+          row.error = err.displayOnly ? '仅可预览，请粘贴原图或选择本地文件' : err.message || '合成失败';
+          continue;
         }
+        const folder = safe(row.store) + '_' + safe(row.dateKey || row.dateDisplay);
+        pages.forEach((blob,index) => {
+          const stem = folder + '/' + safe(row.patient) + (pages.length > 1 ? '_第' + (index+1) + '页' : '');
+          let key = stem, suffix = 1;
+          while (names.has(key.toLowerCase())) key = stem + '_' + (++suffix);
+          names.add(key.toLowerCase());
+          zip.file(key+'.png',blob);
+        });
+        row.status = 'pending';
+        completed.set(row,pages.length);
+      }
+      if (completed.size) {
+        const archive = await zip.generateAsync({type:'blob',streamFiles:true}, progress => {
+          info.textContent = '正在打包 ' + Math.floor(progress.percent) + '%…';
+        });
         const a = document.createElement('a');
-        a.href = URL.createObjectURL(await zip.generateAsync({type:'blob'}));
-        a.download = folder + '.zip';
+        a.href = URL.createObjectURL(archive);
+        a.download = '处方副本_' + completed.size + '条.zip';
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href),30000);
-        await new Promise(resolve => setTimeout(resolve,300));
+        for (const [row,count] of completed) row.lastExport = count;
       }
-    } catch { alert('打包失败，请检查浏览器内存和存储空间。'); }
-    finally { renderTable(); }
+      const failed = rows.length - completed.size;
+      result = '已导出 ' + completed.size + ' 条，共 ' + names.size + ' 页。' +
+        (failed ? failed + ' 条失败，请在第 3 步查看原因。' : '');
+    } catch {
+      result = '打包失败，请检查浏览器内存或拆分表格后重试。';
+    } finally {
+      busy = false;
+      document.querySelector('.wrap').inert = false;
+      renderTable();
+      if (base) redraw();
+      info.textContent = result;
+    }
   };
 
   loadPersisted()
     .then(function () {
       renderPoolTable();
       renderStoreTable();
-      setLayout(rows[0]?.platform || '美团');
-      renderTable();
-      runPreview();
+      initBatch();
     });
 
   })();
